@@ -132,7 +132,7 @@ namespace DeskLink
             devices.Visible = page == 0; local.Visible = page == 1; direct.Visible = page == 2;
             streamPage.Visible=page==3;
             if(page==2){
-                if(assistID==null)assistID=AssistNumber(OwnerKey());
+                if(assistID==null)assistID=AssistNumber(getOwnerKey());
                 ownNumber.Text=FormatNumber(assistID);
                 if(remoteId.Input.Text.Length==0){
                     var recent=RecentIds(LocalSecrets.Get("assist-history")).FirstOrDefault();
@@ -189,17 +189,20 @@ namespace DeskLink
             if(visibleAccount!=null)account.Text=visibleAccount.username;
             if (refreshLine!=null) refreshLine.Visible=user!=null;
             while (list.Controls.Count > 0) list.Controls[0].Dispose();
-            if (items.Length == 0)
+            string own=knownLocalId??(user!=null?LocalId():startupView==null?null:startupView.localId);
+            var others=items.Where(device=>device.id!=own).ToArray();
+            bool bound=others.Length!=items.Length;
+            if (others.Length == 0)
             {
                 var empty = new DeskCard { Width = 667, Height = 205, Featured=true, BackColor=Theme.BlueTint };
-                var title = Caption(restoringView ? "正在恢复设备列表" : user == null ? "连接另一台电脑" : "添加你的第一台设备",19,true);
+                var title = Caption(restoringView ? "正在恢复设备列表" : user == null ? "连接另一台电脑" : bound?"还没有其他设备":"添加你的第一台设备",19,true);
                 var hint = Caption(restoringView ? "正在同步登录和设备状态。" : user == null ?
-                    "使用 dove.best 账号同步设备列表。" : "绑定此电脑后，在另一台电脑登录同一账号即可看到。",10,false);
+                    "使用 dove.best 账号同步设备列表。" : bound?"在另一台电脑登录同一账号，就能在这里看到它。":"绑定此电脑后，在另一台电脑登录同一账号即可看到。",10,false);
                 title.Location = new Point(27,42); hint.Location = new Point(29,88); hint.ForeColor=Theme.Quiet;
                 title.BackColor=empty.BackColor; hint.BackColor=empty.BackColor;
                 empty.Controls.Add(title); empty.Controls.Add(hint);
                 if(!restoringView){
-                    var cta=user==null ? Button("登录",Account) : Button("绑定此电脑",Bind);
+                    var cta=user==null ? Button("登录",Account) : bound?Button("远程协助",()=>Page(2)):Button("绑定此电脑",Bind);
                     cta.Location=new Point(29,130); ((DeskButton)cta).Primary=true; empty.Controls.Add(cta);
                     if(user==null){
                         var guest=Button("免登录协助",()=>Page(2));
@@ -208,8 +211,7 @@ namespace DeskLink
                 }
                 list.Controls.Add(empty); return;
             }
-            string own = knownLocalId ?? (user==null?null:LocalId());
-            if(visibleAccount!=null)BuildDeviceCards(items,own,visibleAccount.uid);
+            if(visibleAccount!=null)BuildDeviceCards(others,visibleAccount.uid);
         }
         async Task Bind()
         {

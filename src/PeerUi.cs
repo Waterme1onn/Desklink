@@ -140,6 +140,13 @@ namespace DeskLink
                 case "video-fps":
                     if(peerSession==evt.session){incomingFps=evt.fps;incomingKbps=evt.videoKbps;}
                     break;
+                case "hardware":
+                    if(!assisting && !hostBusy && !ending && peerReady && peerSession==evt.session && deviceProfilePreference!=null &&
+                        user!=null && HardwareInfo.Decode(evt.detail)!=null){
+                        try{LocalSecrets.Save("hardware-"+deviceProfilePreference,DateTime.Now.ToString("yyyy-MM-dd HH:mm")+"|"+evt.detail);}
+                        catch(Exception error){System.Diagnostics.Debug.WriteLine(error.Message);}
+                    }
+                    break;
                 case "wallpaper":
                     if(!assisting && !hostBusy && !ending && peerReady && peerSession==evt.session && deviceProfilePreference!=null &&
                         Wallpaper.Valid(evt.detail) && user!=null){
@@ -153,6 +160,8 @@ namespace DeskLink
                     if(hostBusy && peerSession==evt.session && !ending){
                         bool firstVideo=!peerVideo;
                         peerVideo=true;
+                        if(!assisting && firstVideo && peerVersion!=null && peerVersion>=new Version(0,3,5))
+                            ShareHardware(evt.session);
                         if(!assisting && firstVideo && peerVersion!=null && peerVersion>=new Version(0,3,4) && LocalSecrets.Get("share-cover")!="off")
                             ShareWallpaper(evt.session);
                         if(!Visible && tray!=null)tray.ShowBalloonTip(3000,"此电脑正被控制","在 Desklink 托盘菜单中可结束被控。",System.Windows.Forms.ToolTipIcon.Info);

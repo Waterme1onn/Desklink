@@ -117,6 +117,17 @@ internal static class DeskPreview
         }
         if(args.Length==2 && args[0]=="--sdl-check"){CheckSdl(args[1]);return;}
         Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Length==1 && args[0]=="--invite-check"){
+            using(var demo=new Desk()){
+                demo.Shown+=async(s,e)=>{
+                    try{Environment.ExitCode=await demo.TestInvitation();}
+                    catch(Exception){Environment.ExitCode=10;}
+                    finally{demo.Close();}
+                };
+                Application.Run(demo);
+            }
+            return;
+        }
         if(args.Length==2 && args[0]=="--cards"){
             using(var demo=new Desk()){
                 demo.PreviewAccessChange=(on)=>Task.FromResult(0);
@@ -155,10 +166,24 @@ namespace DeskLink
 {
     internal sealed partial class Desk
     {
+        internal async Task<int> TestInvitation()
+        {
+            string testKey=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+            getOwnerKey=()=>testKey;
+            remoteId.Input.Text="00000000";
+            await Page(2);
+            bool running=Availability.Running();
+            generate.PerformClick();
+            for(int i=0;i<160 && assisting && assistCode==null;i++)await Task.Delay(100);
+            bool generated=assisting && assistCode!=null && assistCode.Length==8 && oneTime.Text==assistCode && assistID.Length==8;
+            if(assisting)await EndAssist("测试完成");
+            if(!generated)return 11;
+            if(Availability.Running()!=running || HostLifetime.Managed)return 12;
+            return 0;
+        }
         internal void PreviewCards(string folder)
         {
-            localWallpaper="";
-            assistID="123456789012";
+            assistID="01234567";
             startupView=new AccountSnapshot {account=new DoveUser{uid=99999,username="Demo"}};
             user=startupView.account;
             signalUp=true;online.Add("demo-one");
@@ -175,6 +200,10 @@ namespace DeskLink
                 Page(i).GetAwaiter().GetResult();
                 Application.DoEvents();
                 shot(this,"page"+i);
+            }
+            using(var dlg=HardwareDialog(new Device{name="STUDIO-PC"},"在线","0.3.5",Profile.All[0],
+                new HardwareInfo{Cpu="Intel Core i7-13700H",Gpu="Intel Iris Xe Graphics / NVIDIA GeForce RTX 4060 Laptop GPU",Ram="32 GB",SystemName="Windows 11  ·  26100  ·  64 位"},"示例设备配置")){
+                dlg.Show(this);Application.DoEvents();shot(dlg,"details");dlg.Close();
             }
             using(var timer=new System.Windows.Forms.Timer {Interval=300}){
                 timer.Tick+=(s,e)=>{

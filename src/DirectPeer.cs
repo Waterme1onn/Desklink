@@ -60,6 +60,7 @@ namespace DeskLink
         }
         public void Connect(string id) { Send(new {kind="connect",to=id}); }
         public void AcceptAssist() { Send(new {kind="assist-accept"}); }
+        public void PreparingAssist() { Send(new {kind="assist-preparing"}); }
         public void UpdateStatus(string id,string detail) { Send(new {kind="update-status",to=id,detail=detail}); }
         public void Disconnect() { Send(new {kind="disconnect"}); }
         public void PairMessage(string type,string session,string value) {Send(new {kind=type,session=session,detail=value});}

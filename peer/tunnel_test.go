@@ -159,6 +159,10 @@ func TestDirectTunnel(t *testing.T) {
 		t.Fatal("pair acknowledgement missing")
 	}
 	thumbnail := strings.Repeat("A", 40960)
+	receiver.control <- message{Kind: "hardware", Detail: "Y3B1CmdwdQoxNgp3aW4="}
+	if m := next(offers, "hardware"); m.Detail != "Y3B1CmdwdQoxNgp3aW4=" || m.Session != sid {
+		t.Fatal("missing device details")
+	}
 	receiver.control <- message{Kind: "wallpaper", Detail: thumbnail}
 	if m := next(offers, "wallpaper"); m.Detail != thumbnail || m.Session != sid {
 		t.Fatal("wallpaper transfer failed")

@@ -221,8 +221,8 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 			}
 		case cmd := <-commands:
 			if cfg.Ticket != "" {
-				if cmd.Kind == "assist-accept" && cfg.Receive {
-					if err := send(message{Kind: "assist-accept"}); err != nil {
+				if (cmd.Kind == "assist-accept" || cmd.Kind == "assist-preparing") && cfg.Receive {
+					if err := send(message{Kind: cmd.Kind}); err != nil {
 						return err
 					}
 					continue
@@ -237,7 +237,7 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 				}
 				continue
 			}
-			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after" || cmd.Kind == "wallpaper") && peer != nil && peer.id == cmd.Session {
+			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after" || cmd.Kind == "wallpaper" || cmd.Kind=="hardware") && peer != nil && peer.id == cmd.Session {
 				select {
 				case peer.control <- cmd:
 				default:
@@ -273,7 +273,7 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 				}
 			}
 			switch m.Kind {
-			case "assist-request", "assist-ready", "assist-exhausted":
+			case "assist-request", "assist-ready", "assist-exhausted", "assist-preparing":
 				if cfg.Ticket != "" {
 					emit(message{Kind: m.Kind})
 				}

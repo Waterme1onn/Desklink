@@ -27,7 +27,7 @@ namespace DeskLink
         string SessionTitle {
             get {
                 if(ending)return "正在断开…";
-                if(assisting && !hostBusy && sessionWindow==null)return assistHosting?"等待临时协助":"正在请求临时协助";
+                if(assisting && !hostBusy && sessionWindow==null)return assistHosting?(setupLifetime==null?"等待临时协助":"正在准备远程画面"):"正在请求临时协助";
                 if(peerVideo || hostClients.Length>0)return hostStateUnknown && !hostBusy?"正在确认被控状态":"此电脑正被控制";
                 if(hostBusy)return peerReady?"直连已建立，等待画面":"有设备正在连接此电脑";
                 if(sessionWindow!=null && sessionWindow.Streaming)return "正在控制远程电脑";

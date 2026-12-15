@@ -65,8 +65,6 @@ namespace DeskLink
     }
     internal sealed partial class Desk
     {
-        string localWallpaper;
-        bool loadingCover;
         async void ShareWallpaper(string session)
         {
             var sender=peer;
@@ -76,15 +74,6 @@ namespace DeskLink
                    peerSession==session && !ending && LocalSecrets.Get("share-cover")!="off")
                     sender.PairMessage("wallpaper",session,value);
             }catch(Exception error){System.Diagnostics.Debug.WriteLine(error.Message);}
-        }
-        async void LoadCover()
-        {
-            if(loadingCover || localWallpaper!=null)return;
-            loadingCover=true;
-            try{
-                localWallpaper=await Task.Run(()=>Wallpaper.Read())??"";
-                if(!IsDisposed && user!=null && localWallpaper!="")ShowDevices(deviceRows);
-            }finally{loadingCover=false;}
         }
     }
 }

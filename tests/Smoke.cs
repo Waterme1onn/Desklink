@@ -194,9 +194,20 @@ internal static class Smoke
         }
         if(args.Length==1 && args[0]=="--job-child"){Thread.Sleep(15000);return 1;}
         TestAbruptExit();
-        Check(Desk.AssistNumber(new string('a',64))=="338963720928","stable device ID matches worker");
-        Check(Desk.RecentIds("123456789012,234567890123,broken","234567890123").SequenceEqual(new[]{"234567890123","123456789012"}),"history contains only valid device ids");
+        Check(Desk.AssistNumber(new string('a',64))=="63720928","stable short device ID matches worker");
+        Check(Desk.RecentIds("123456789012,234567890123,broken,56789012","78901234").SequenceEqual(new[]{"78901234","56789012","67890123"}),"migrated ID history");
+        Check(Desk.ShortId("0023 4567")=="00234567" && Desk.FormatNumber("00234567")=="0023 4567" &&
+            Desk.ShortId("1234 0023 4567")=="00234567" && Desk.ShortId("123456789")==null,"leading zeros and legacy ID");
+        Check(Desk.NewAssistCode().Length==8,"eight digit one-time code without streaming service");
+        int probes=0;
+        Desk.WaitForHost(()=>{
+            if(++probes<3)throw new System.Net.Sockets.SocketException(10061);
+            return Task.FromResult(0);
+        },CancellationToken.None).GetAwaiter().GetResult();
+        Check(probes==3,"host readiness retries local connection refused");
         Check(Desk.LanAddress(new byte[]{192,168,1,10}) && !Desk.LanAddress(new byte[]{198,18,0,1}),"ignore TUN addresses");
+        var hardware=new HardwareInfo {Cpu="CPU",Gpu="GPU / 显卡",Ram="32 GB",SystemName="Windows 10"};
+        Check(HardwareInfo.Decode(hardware.Encode()).Gpu==hardware.Gpu && HardwareInfo.Decode("bad")==null,"hardware data round trip");
         using(var testImage=new Bitmap(640,480)){
             using(var g=Graphics.FromImage(testImage))g.Clear(Color.Red);
             string data=Wallpaper.Pack(testImage);
@@ -300,10 +311,14 @@ internal static class Smoke
         using (var form = new Desk()) {
             Check(form.Controls.Count > 0, "launch window");
             const BindingFlags sessionFields=BindingFlags.NonPublic|BindingFlags.Instance;
-            typeof(Desk).GetField("assistID",sessionFields).SetValue(form,"123456789012");
+            typeof(Desk).GetField("assistID",sessionFields).SetValue(form,"01234567");
             var sessionCard=(System.Windows.Forms.Control)typeof(Desk).GetField("sessionCard",sessionFields).GetValue(form);
             var footer=(System.Windows.Forms.RowStyle)typeof(Desk).GetField("footerRow",sessionFields).GetValue(form);
             form.Page(2).GetAwaiter().GetResult();
+            var page=(Control)typeof(Desk).GetField("direct",sessionFields).GetValue(form);
+            foreach(var card in page.Controls.OfType<DeskCard>().Take(2))
+                foreach(var button in card.Controls.OfType<Button>())
+                    Check(!card.Controls.OfType<Label>().Any(label=>label.Bounds.IntersectsWith(button.Bounds)),"unobstructed "+button.Text);
             Check(!sessionCard.Visible && footer.Height==0,"empty footer collapsed outside home");
             form.Page(0).GetAwaiter().GetResult();
             Check(sessionCard.Height==49 && footer.Height==66,"idle session card uses one line");

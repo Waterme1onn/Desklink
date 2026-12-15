@@ -143,9 +143,9 @@ func (p *connection) run(sdp string, out chan<- message,
 	remoteReady := make(chan struct{}, 1)
 	videoStarted := make(chan struct{}, 1)
 	controlReady := make(chan *webrtc.DataChannel, 1)
-	receivedPair := make(chan message, 2)
+	receivedPair := make(chan message, 4)
 	var controlInstalled atomic.Bool
-	var gotCover atomic.Bool
+	var gotCover,gotHardware atomic.Bool
 	install := func(dc *webrtc.DataChannel) {
 		if dc.Label() == "dovedesk-pair-v1" && !controlInstalled.Swap(true) {
 			dc.OnOpen(func() { controlReady <- dc })
@@ -155,6 +155,9 @@ func (p *connection) run(sdp string, out chan<- message,
 				}
 				value := string(m.Data)
 				var packet message
+				if !p.host && len(value)>9 && len(value)<=3081 && strings.HasPrefix(value,"hardware:") && gotHardware.CompareAndSwap(false,true) {
+					packet=message{Kind:"hardware",Detail:value[9:]}
+				}
 				if !p.host && len(value) == 40966 && strings.HasPrefix(value, "cover:") && gotCover.CompareAndSwap(false, true) {
 					packet = message{Kind: "wallpaper", Detail: value[6:]}
 				}
@@ -325,7 +328,8 @@ func (p *connection) run(sdp string, out chan<- message,
 			_ = dc.Send([]byte{1})
 			if p.ready() {
 				stats, ok := pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats()
-				if ok && stats.CurrentRoundTripTime > 0 {
+				// Windows can report a completed loopback check within one clock tick.
+				if ok && (stats.CurrentRoundTripTime > 0 || stats.ResponsesReceived > 0) {
 					p.notify(out, message{Kind: "latency", RTTMs: max(1, int(stats.CurrentRoundTripTime*1000+.5))})
 				}
 				now := time.Now()
@@ -341,6 +345,9 @@ func (p *connection) run(sdp string, out chan<- message,
 		case pairing = <-controlReady:
 			commands = p.control
 		case cmd := <-commands:
+			if p.ready() && p.host && cmd.Kind=="hardware" && len(cmd.Detail)>0 && len(cmd.Detail)<=3072{
+				_ = pairing.SendText("hardware:"+cmd.Detail)
+			}
 			if p.ready() && p.host && cmd.Kind == "wallpaper" && len(cmd.Detail) == 40960 {
 				_ = pairing.SendText("cover:" + cmd.Detail)
 			}
