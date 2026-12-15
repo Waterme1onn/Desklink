@@ -3,9 +3,68 @@ using System.Threading.Tasks;
 using System.Threading;
 using System.Windows.Forms;
 using DeskLink;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.IO;
 
 internal static class DeskPreview
 {
+    [DllImport("SDL2.dll")] static extern int SDL_Init(uint flags);
+    [DllImport("SDL2.dll")] static extern IntPtr SDL_CreateWindow(string title,int x,int y,int w,int h,uint flags);
+    [DllImport("SDL2.dll")] static extern int SDL_PollEvent(IntPtr evt);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
+    [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr h,int index,int value);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,int flags);
+    [DllImport("SDL2.dll")] static extern void SDL_DestroyWindow(IntPtr window);
+    [DllImport("SDL2.dll")] static extern void SDL_Quit();
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rectangle r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h,int index);
+    static void Pump(int ms){
+        var timer=Stopwatch.StartNew();
+        do {Application.DoEvents();Thread.Sleep(10);}while(timer.ElapsedMilliseconds<ms);
+    }
+    static Rectangle Area(IntPtr h){
+        Rectangle r;Point p=Point.Empty;
+        GetClientRect(h,out r);ClientToScreen(h,ref p);
+        return new Rectangle(p,r.Size);
+    }
+    static void CheckSdl(string folder){
+        var log=Path.Combine(folder,"session-test.log");
+        File.WriteAllText(log,"");
+        using(var child=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--sdl-child"){UseShellExecute=false}))
+        try{
+            for(int i=0;i<60 && child.MainWindowHandle==IntPtr.Zero && !child.HasExited;i++){Pump(50);child.Refresh();}
+            var h=child.MainWindowHandle;
+            if(h==IntPtr.Zero){Environment.ExitCode=1;return;}
+            using(var session=new RemoteWindow("SDL",Profile.All[0],true,true)){
+                session.Attach(h);Pump(250);
+                var screen=Screen.FromHandle(h).Bounds;
+                for(int i=0;i<3;i++){
+                    if(i==1){ShowWindow(h,3);Pump(250);}
+                    if(i==2){ShowWindow(h,9);Pump(250);}
+                    var original=Area(h);
+                    var style=GetWindowLongW(h,-16);
+                    File.AppendAllText(log,"original "+original+" display "+screen+"\n");
+                    session.ToggleFullscreen();Pump(100);
+                    if(i==2){
+                        // Simulate a player restoring its decorated style after a resize event.
+                        SetWindowLongW(h,-16,style);
+                        SetWindowPos(h,IntPtr.Zero,0,0,0,0,0x37);
+                    }
+                    Pump(1100);
+                    var bottom=WindowFromPoint(new Point(screen.Left+screen.Width/2,screen.Bottom-3))==h;
+                    File.AppendAllText(log,"full "+Area(h)+" style "+GetWindowLongW(h,-16).ToString("X")+" bottom "+bottom+"\n");
+                    if(Area(h)!=screen || !bottom)Environment.ExitCode=3;
+                    session.ToggleFullscreen();Pump(250);
+                    File.AppendAllText(log,"restored "+Area(h)+"\n");
+                    if(!session.Streaming || Area(h)!=original)Environment.ExitCode=4;
+                }
+            }
+        }finally{if(!child.HasExited){child.Kill();child.WaitForExit();}}
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,IntPtr l);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     static void CheckSession(string folder)
@@ -41,6 +100,18 @@ internal static class DeskPreview
     [STAThread] static void Main(string[] args)
     {
         Application.EnableVisualStyles();
+        if(args.Length==1 && args[0]=="--sdl-child"){
+            if(SDL_Init(32)!=0)return;
+            var h=SDL_CreateWindow("Preview - Moonlight",100,100,900,520,0x24);
+            if(h!=IntPtr.Zero){
+                var evt=Marshal.AllocHGlobal(128);
+                for(int i=0;i<1000;i++){while(SDL_PollEvent(evt)>0){}Thread.Sleep(10);}
+                Marshal.FreeHGlobal(evt);
+                SDL_DestroyWindow(h);
+            }
+            SDL_Quit();return;
+        }
+        if(args.Length==2 && args[0]=="--sdl-check"){CheckSdl(args[1]);return;}
         Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==2 && args[0]=="--session-check"){CheckSession(args[1]);return;}
         using(var bell=new EventWaitHandle(false,EventResetMode.AutoReset))
