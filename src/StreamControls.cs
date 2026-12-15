@@ -17,14 +17,23 @@ namespace DeskLink
         readonly string preference;
         readonly Size monitor;
         readonly Label hint;
+        readonly ScreenToggle display=new ScreenToggle();
+        sealed class ScreenToggle:DeskButton {
+            protected override void OnPaint(PaintEventArgs e){
+                e.Graphics.Clear(Color.White);
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                AccessRow.DrawSwitch(e.Graphics,new Rectangle(3,4,46,26),Selected);
+                if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,ClientRectangle);
+            }
+        }
         internal readonly BitrateSlider Rate=new BitrateSlider();
         internal Profile Selected;
         bool changing;
         internal event Action<Profile> Changed;
-        internal StreamControls(int width,Profile mode,string key,Size display,bool allowVirtual=true)
+        internal StreamControls(int width,Profile mode,string key,Size screenSize,bool allowVirtual=true)
         {
             Width=width;Height=224;BackColor=Color.White;
-            preference=key;monitor=display;
+            preference=key;monitor=screenSize;
             for(int i=0;i<names.Length;i++)names[i]=Profile.All[i].Label.Split('·')[0].Trim();
             int third=(width-24)/3;
             AddPicker(screen,"显示模式",0,third,modes);
@@ -37,14 +46,19 @@ namespace DeskLink
             hint=DeskDialog.Copy("",third+13,82,width-third-14,46,9,false);
             hint.TextAlign=ContentAlignment.MiddleLeft;Controls.Add(hint);
             Rate.SetBounds(0,140,width,36);Controls.Add(Rate);
-            Controls.Add(DeskDialog.Copy("深蓝点为推荐码率，点击恢复。手动值按分辨率和帧率分别保存。",0,185,width,30,9,false));
+            Controls.Add(DeskDialog.Copy("深蓝点恢复推荐码率",0,185,width-215,30,9,false));
+            Controls.Add(DeskDialog.Copy("被控电脑显示画面",width-186,185,132,30,9,true));
+            display.SetBounds(width-52,181,52,34);display.AccessibleName="被控电脑显示画面";
+            display.Enabled=allowVirtual;
+            display.Click+=(s,e)=>Choose(Selected.WithHidden(!Selected.Hidden));
+            Controls.Add(display);
             Set(mode);
-            screen.TextChanged+=(s,e)=>{if(!changing)Pick(screen.Text==modes[1]?0:Math.Max(0,Array.IndexOf(resolutions,size.Text)));};
+            screen.TextChanged+=(s,e)=>{if(!changing)Pick(screen.Text==modes[1]?0:Math.Max(0,Array.IndexOf(resolutions,size.Text)),true);};
             size.TextChanged+=(s,e)=>{if(!changing)Pick(Array.IndexOf(resolutions,size.Text));};
-            fps.TextChanged+=(s,e)=>{if(!changing)Pick(Array.IndexOf(resolutions,size.Text));};
+            fps.TextChanged+=(s,e)=>{if(!changing)Pick(Selected.Follow?0:Array.IndexOf(Profile.Sizes,Selected.Resolution));};
             preset.TextChanged+=(s,e)=>{
                 int i=Array.IndexOf(names,preset.Text);
-                if(!changing && i>=0)Choose(Profile.Create(Profile.All[i].Resolution,Profile.All[i].Fps,screen.Text==modes[1],monitor));
+                if(!changing && i>=0)Choose(Profile.Create(Profile.All[i].Resolution,Profile.All[i].Fps,screen.Text==modes[1],monitor).WithHidden(Selected.Hidden));
             };
         }
         void AddPicker(DeskPicker picker,string label,int x,int width,string[] items)
@@ -52,9 +66,9 @@ namespace DeskLink
             Controls.Add(DeskDialog.Copy(label,x,0,width,22,9,true));
             picker.SetBounds(x,25,width,41);picker.Choices(items);picker.AccessibleName=label;Controls.Add(picker);
         }
-        void Pick(int n)
+        void Pick(int n,bool modeChanged=false)
         {
-            if(n>=0)Choose(Profile.Create(Profile.Sizes[n],Profile.Rates[Array.IndexOf(rates,fps.Text)],screen.Text==modes[1],monitor));
+            if(n>=0)Choose(Profile.Create(Profile.Sizes[n],Profile.Rates[Array.IndexOf(rates,fps.Text)],screen.Text==modes[1],monitor).WithHidden(modeChanged?screen.Text==modes[1]:Selected.Hidden));
         }
         void Choose(Profile p)
         {
@@ -65,12 +79,15 @@ namespace DeskLink
         internal void Set(Profile p)
         {
             changing=true;Selected=p;
+            display.Selected=!p.Hidden;display.Invalidate();
             screen.SelectItem(modes[p.Virtual?1:0]);
-            size.SelectItem(resolutions[p.Follow?0:Array.IndexOf(Profile.Sizes,p.Resolution)]);
+            bool native=p.Hidden && !p.Virtual;
+            size.Enabled=preset.Enabled=!native;
+            size.SelectItem(native?"跟随被控主屏":resolutions[p.Follow?0:Array.IndexOf(Profile.Sizes,p.Resolution)]);
             fps.SelectItem(rates[Array.IndexOf(Profile.Rates,p.Fps)]);
             int i=Array.FindIndex(Profile.All,a=>a.Fps==p.Fps && a.Resolution==p.Resolution);
             preset.SelectItem(i<0 || p.Follow?"快捷预设":names[i]);
-            hint.Text=p.Resolution.Replace("x","×")+"  ·  推荐 "+p.Kbps/1000+" Mbps"+(p.Virtual?"\n需对方支持虚拟显示器":"");
+            hint.Text=native?"沿用被控主屏分辨率 · 实体屏暂停显示":p.Resolution.Replace("x","×")+"  ·  推荐 "+p.Kbps/1000+" Mbps"+"\n"+(p.Hidden?"虚拟屏独占 · 实体屏暂停显示":"双方同屏 · 使用被控电脑原桌面");
             int draft;
             Rate.SetProfile(p,drafts.TryGetValue(p.RateKey(preference),out draft)?draft:p.Rate(preference));
             changing=false;

@@ -60,13 +60,13 @@ namespace DeskLink
         }
         bool ClientOpen { get { return sessionWindow!=null; } }
         string DesiredEntry(){
-            return Profile.Restore(LocalSecrets.Get(deviceProfilePreference),profile).Virtual?"Virtual Display":"Desktop";
+            return Profile.Restore(LocalSecrets.Get(deviceProfilePreference),profile).Hidden?"Virtual Display":"Desktop";
         }
         void RememberStream(bool success){
             if(playback==null || playback.ProfilePreference==null || assisting)return;
             try{
                 string key="stream-ok-"+playback.ProfilePreference;
-                if(success)LocalSecrets.Save(key,playback.Profile.Virtual?"Virtual Display":"Desktop");
+                if(success)LocalSecrets.Save(key,playback.Profile.Hidden?"Virtual Display":"Desktop");
                 else LocalSecrets.Clear(key);
             }catch(Exception e){Debug.WriteLine(e.Message);}
         }
@@ -95,7 +95,7 @@ namespace DeskLink
             var preference=peerAddress==null?null:deviceProfilePreference;
             var selected=preference==null?profile:Profile.Restore(LocalSecrets.Get(preference),profile);
             selected=selected.ForScreen(Screen.FromControl(this).Bounds.Size);
-            if(assisting && selected.Virtual)selected=Profile.All[0];
+            if(assisting && (selected.Virtual || selected.Hidden))selected=Profile.All[0];
             string folder=Kit.ProfileFolder(uid);
             sessionName=target??host;
             sessionWindow=new RemoteWindow(sessionName,selected,peerAddress!=null,showStats);
@@ -112,10 +112,12 @@ namespace DeskLink
                     entries=null;
                 }
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
-                if(selected.Virtual && entries!=null && !HasEntry(entries,"Virtual Display"))
-                    throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或在串流设置里选普通桌面。");
+                if(selected.Hidden && entries!=null && !HasEntry(entries,"Virtual Display"))
+                    throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或打开「被控电脑显示画面」。");
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
-                playback=new Playback {Host=host,Executable=exe,Folder=folder,Tunnel=peerAddress!=null,Profile=selected,
+                var wire=await PrepareDisplay(selected,peerAddress!=null);
+                if(IsDisposed || attempt!=streamAttempt || sessionWindow==null || ending)return;
+                playback=new Playback {Wire=wire,Host=host,Executable=exe,Folder=folder,Tunnel=peerAddress!=null,Profile=selected,
                     ProfilePreference=preference,Sound=playSound,Mbps=selected.Rate(preference!=null && LocalSecrets.Get(preference)==null?null:preference),
                     Compatible=LocalSecrets.Get("software-decode")=="on"};
                 LaunchPlayback();RefreshSession();
@@ -131,7 +133,7 @@ namespace DeskLink
             incomingFps=null;
             incomingKbps=null;
             sessionWindow.TargetMbps=playback.Mbps;
-            client=QuietMoonlight(playback.Executable,playback.Profile.Arguments(playback.Host,playback.Tunnel,playback.Compatible,playback.Mbps),playback.Folder,playback.Sound);
+            client=QuietMoonlight(playback.Executable,playback.Wire.Arguments(playback.Host,playback.Tunnel,playback.Compatible,playback.Mbps),playback.Folder,playback.Sound);
             RemoteWindow.AllowClientActivation(client.Id);
             clientWindowFilter=new RemoteWindow.EngineWindowFilter(client);
             client.BeginOutputReadLine();
@@ -139,7 +141,7 @@ namespace DeskLink
             var revealAt=DateTime.UtcNow.AddSeconds(5);
             var deadline=DateTime.UtcNow.AddSeconds(30);
             bool revealed=false;
-            string failure=playback.Profile.Virtual?"虚拟屏未启动。请检查对方虚拟显示驱动，或切回普通桌面后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
+            string failure=playback.Profile.Hidden?"虚拟屏未启动。请检查对方虚拟显示驱动，或切回普通桌面后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
             var starting=client;
             bool sawVideo=false;
             starting.Exited+=(s,e)=>{
@@ -165,7 +167,7 @@ namespace DeskLink
                         UpdateAssist();
                     }
                     if(revealed)RemoteWindow.EngineWindowFilter.ShowPrompt(starting,false);
-                    RememberStream(true);sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
+                    RememberStream(true);BeginDisplayPulse();sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
                 } else if(!exited && !revealed && DateTime.UtcNow>=revealAt){
                     revealed=true;
                     clientWindowFilter.Dispose();clientWindowFilter=null;
@@ -184,7 +186,7 @@ namespace DeskLink
         void CloseClient()
         {
             if(clientWatcher!=null){clientWatcher.Dispose();clientWatcher=null;}
-            EndExchange();
+            EndDisplayPulse();EndExchange();
             var window=sessionWindow;sessionWindow=null;
             var process=client;client=null;
             if(process!=null) {

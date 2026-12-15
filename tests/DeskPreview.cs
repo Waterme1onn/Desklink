@@ -145,6 +145,12 @@ internal static class DeskPreview
     {
         if(args.Length==2 && args[0]=="--exchange"){Environment.ExitCode=Exchange.Run(args[1]);return;}
         Application.EnableVisualStyles();
+        if(args.Length==1 && args[0]=="--display-read"){
+            var current=ExclusiveDisplay.Read();
+            var physical=ExclusiveDisplay.Physical();
+            Environment.ExitCode=current==null?21:physical==null?22:0;
+            return;
+        }
         if(args.Length==1 && args[0]=="--folder-test"){
             var root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Desklink-"+Guid.NewGuid().ToString("N")));
             dynamic view=null;

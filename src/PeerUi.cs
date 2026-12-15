@@ -141,6 +141,10 @@ namespace DeskLink
                     if(peerSession==evt.session){incomingFps=evt.fps;incomingKbps=evt.videoKbps;}
                     break;
                 case "exchange":
+                    if(!assisting && user!=null && !ending && peerReady && peerSession==evt.session && evt.detail!=null && evt.detail.StartsWith("display|",StringComparison.Ordinal)){
+                        try{await DisplayCommand(evt.detail.Substring(8));}catch(ObjectDisposedException){}
+                        return;
+                    }
                     if(exchange!=null && !assisting && !ending && peerReady && peerSession==evt.session && evt.detail!=null && evt.detail.StartsWith("x|"))exchange.Pass(evt.detail);
                     return;
                 case "hardware":

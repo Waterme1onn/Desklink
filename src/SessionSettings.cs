@@ -12,7 +12,7 @@ namespace DeskLink
         {
             internal string Host,Executable,Folder,ProfilePreference;
             internal bool Tunnel,Sound,Compatible;
-            internal Profile Profile;
+            internal Profile Profile,Wire;
             internal int Mbps;
         }
         Playback playback;
@@ -47,8 +47,8 @@ namespace DeskLink
             var selected=active.Profile;
             bool canLock=PeerSupportsLock;
             bool restart=false;
-            using(var dialog=new DeskDialog("会话设置","更改画质、码率、解码或声音后，远程画面会重新打开。",648,null,width:594)) {
-                var editor=new StreamControls(533,selected,active.ProfilePreference,Screen.FromHandle(window.DialogOwner.Handle).Bounds.Size,!assisting){Location=new Point(30,115)};
+            using(var dialog=new DeskDialog("会话设置","切换被控屏幕显示或更改串流参数后，画面会重新打开。",648,null,width:594)) {
+                var editor=new StreamControls(533,selected,active.ProfilePreference,Screen.FromHandle(window.DialogOwner.Handle).Bounds.Size,!assisting && active.Tunnel){Location=new Point(30,115)};
                 var rate=editor.Rate;
                 rate.SetProfile(selected,active.Mbps);
                 dialog.Controls.Add(editor);
@@ -69,7 +69,11 @@ namespace DeskLink
                 dialog.Controls.Add(reopen);
                 if(dialog.ShowDialog(window.DialogOwner)!=DialogResult.OK || sessionWindow!=window || ending)return;
                 selected=editor.Selected;
-                if(selected.Virtual && !active.Profile.Virtual){
+                if(selected.Hidden && (!active.Tunnel || peerVersion==null || peerVersion<new Version(0,3,7))){
+                    DeskDialog.Prompt(window.DialogOwner,"无法独占显示","需要双方使用 0.3.7 或以上版本并通过同账号设备连接。","知道了",false);
+                    return;
+                }
+                if(selected.Hidden && !active.Profile.Hidden){
                     if(!await CanStream(active.Executable,active.Host,active.Folder,"Virtual Display")){
                         DeskDialog.Prompt(window.DialogOwner,"虚拟屏未就绪","请检查对方电脑的 Apollo 虚拟显示器驱动。原会话仍在运行。","知道了",false);
                         return;
@@ -110,7 +114,12 @@ namespace DeskLink
             sessionWindow.SetOverlayEnabled(show);
             RefreshSession();
             string launchError=null;
-            try {LaunchPlayback();}
+            try {
+                var window=sessionWindow;
+                var wire=await PrepareDisplay(active.Profile,active.Tunnel);
+                if(window!=sessionWindow || ending || IsDisposed)return;
+                active.Wire=wire;LaunchPlayback();
+            }
             catch(Exception error) {launchError=error.GetBaseException().Message;}
             if(launchError!=null){
                 await DisconnectSession();

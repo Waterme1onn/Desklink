@@ -26,7 +26,7 @@ namespace DeskLink
             var instance=new Exchange();
             exchange=instance;
             instance.Start(this,hostBusy?IntPtr.Zero:sessionWindow.DialogOwner.Handle,
-                playback==null?"":playback.Profile.Resolution,
+                playback==null?"":playback.Wire.Resolution,
                 line=>{
                     if(exchange!=instance || ending || assisting || peer!=channel || peerSession!=session)return;
                     if(line==null){

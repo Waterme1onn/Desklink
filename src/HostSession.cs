@@ -58,7 +58,7 @@ namespace DeskLink
             bool usePeer=(pending && sessionWindow==null) || peerSession!=null;
             bool hadClient=sessionWindow!=null;
             var activeHosts=hostClients;
-            ending=true;streamAttempt++;
+            ending=true;streamAttempt++;ReleaseDisplay();
             if(pairCompletion!=null)pairCompletion.TrySetResult(false);
             if(hostPairing!=null){hostPairing.Cancel();hostPairing=null;}
             RefreshSession();

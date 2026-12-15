@@ -14,7 +14,15 @@ namespace DeskLink
         public readonly string Label, Resolution;
         public readonly int Fps, Kbps;
         public readonly bool Fast;
-        internal bool Virtual,Follow;
+        internal bool Virtual,Follow,Hidden;
+        internal Profile WithHidden(bool hidden){
+            var p=(Profile)MemberwiseClone();p.Hidden=hidden;return p;
+        }
+        internal Profile WireProfile(System.Drawing.Size original){
+            if(!Hidden)return new Profile(Label,Resolution,Fps,Kbps,Fast){Virtual=false};
+            if(Virtual)return this;
+            return new Profile(Label,original.Width+"x"+original.Height,Fps,Kbps,Fast){Virtual=true,Hidden=true};
+        }
         Profile(string label, string resolution, int fps, int kbps, bool fast)
         { Label = label; Resolution = resolution; Fps = fps; Kbps = kbps; Fast = fast; }
         public static readonly Profile[] All = {
@@ -26,7 +34,7 @@ namespace DeskLink
             new Profile("省带宽 · 720p / 30 帧 / 4 Mbps", "1280x720", 30, 4000, false)
         };
         public override string ToString() { return Label; }
-        public string PreferenceKey {get{return (Virtual?"virtual-":"")+(Follow?"auto":Resolution)+"@"+Fps.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
+        public string PreferenceKey {get{return (Virtual?(Hidden?"virtual-":"shared-"):(Hidden?"private-":""))+(Follow?"auto":Resolution)+"@"+Fps.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
         internal static readonly string[] Sizes={"auto","1280x720","1920x1080","2560x1440","3840x2160"};
         internal static readonly int[] Rates={30,60,90,120};
         internal static Profile Create(string size,int fps,bool virtualScreen,System.Drawing.Size monitor)
@@ -44,18 +52,20 @@ namespace DeskLink
             int tier=pixels<=921600?0:pixels<=2073600?1:pixels<=3686400?2:3;
             int rate=table[tier,Array.IndexOf(Rates,fps)];
             return new Profile((virtualScreen?"虚拟屏":"桌面")+" · "+res+" / "+fps+" 帧 / "+rate+" Mbps",res,fps,rate*1000,fps>30)
-                {Virtual=virtualScreen,Follow=follow};
+                {Virtual=virtualScreen,Follow=follow,Hidden=virtualScreen};
         }
         internal Profile ForScreen(System.Drawing.Size screen){
-            return Follow?Create("auto",Fps,Virtual,screen):this;
+            return Follow?Create("auto",Fps,Virtual,screen).WithHidden(Hidden):this;
         }
         internal static Profile Restore(string saved,Profile fallback=null)
         {
             bool v=(saved??"").StartsWith("virtual-",StringComparison.Ordinal);
-            var parts=(v?saved.Substring(8):saved??"").Split('@');
+            bool shared=(saved??"").StartsWith("shared-",StringComparison.Ordinal);
+            bool hidden=(saved??"").StartsWith("private-",StringComparison.Ordinal);
+            var parts=(v || hidden?saved.Substring(8):shared?saved.Substring(7):saved??"").Split('@');
             int fps;
             if(parts.Length==2 && Sizes.Contains(parts[0]) && Int32.TryParse(parts[1],out fps) && Rates.Contains(fps))
-                return Create(parts[0],fps,v,System.Windows.Forms.Screen.PrimaryScreen.Bounds.Size);
+                return Create(parts[0],fps,v || shared,System.Windows.Forms.Screen.PrimaryScreen.Bounds.Size).WithHidden(v || hidden);
             return fallback??All[0];
         }
         internal string RateKey(string preference)

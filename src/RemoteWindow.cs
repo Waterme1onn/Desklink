@@ -10,7 +10,14 @@ namespace DeskLink
     // Keep SDL as a native top-level window so it owns its keyboard focus.
     internal sealed partial class RemoteWindow : IDisposable
     {
-        readonly string target, resolution;
+        readonly string target;
+        string resolution,screenStatus="";
+        internal void ScreenStatus(string size,string state){
+            resolution=size.Replace("x","×");
+            screenStatus=state;
+            RefreshOverlay();
+            MoveOverlay();
+        }
         readonly int targetFps;
         readonly SessionOverlay overlay;
         IntPtr video;
@@ -84,7 +91,7 @@ namespace DeskLink
             var detail="目标  "+resolution+" · "+targetFps+" FPS\n码率  "+TargetMbps+" Mbps";
             if(tunnel)detail+="\n接收  "+(hasSample?receivedFps+" FPS":"—")+
                 (videoKbps.HasValue?" · "+(videoKbps.Value/1000.0).ToString("0.0")+" Mbps":"");
-            overlay.SetText(route,detail);
+            overlay.SetText(route+screenStatus,detail);
         }
         internal void CheckVideo(Process process,bool hidePrompts=true)
         {

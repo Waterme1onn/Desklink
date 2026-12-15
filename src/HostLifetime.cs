@@ -16,6 +16,7 @@ namespace DeskLink
         static readonly object gate = new object();
         static Process guard;
         static EventWaitHandle stop;
+        internal static DisplayLease Display;
         static bool closing;
 
         public static bool Managed
@@ -58,6 +59,8 @@ namespace DeskLink
                     });
                     if(!ready.WaitOne(5000) || child.HasExited)
                         throw new InvalidOperationException("未能接管 Apollo。请关闭其他 Windows 会话中的 Desklink 后再试。");
+                    if(Display!=null)Display.Dispose();
+                    Display=new DisplayLease(name);
                     guard=child;
                     stop=stopEvent;
                 }
@@ -78,6 +81,8 @@ namespace DeskLink
                 if(exiting)closing=true;
                 if(guard==null)return true;
                 stop.Set();
+                var lease=Display;Display=null;
+                if(lease!=null)lease.Dispose();
                 if(!guard.WaitForExit(28000))return false;
                 bool stopped=guard.ExitCode==0;
                 guard.Dispose();
@@ -102,6 +107,7 @@ namespace DeskLink
                 using(var owner=Process.GetProcessById(id))
                 using(var ready=EventWaitHandle.OpenExisting(name+"-ready"))
                 using(var stopEvent=EventWaitHandle.OpenExisting(name+"-stop"))
+                using(var display=new DisplayLease(name))
                 using(var ownership=new Mutex(false,@"Global\Desklink-Apollo-Lifetime"))
                 {
                     if(owner.StartTime.ToUniversalTime().Ticks!=ticks
@@ -116,12 +122,16 @@ namespace DeskLink
                         {
                             while(!stopEvent.WaitOne(0) && !owner.WaitForExit(1000))
                             {
+                                try {display.Tick();}catch(Exception){display.Reset();}
                                 try { HideApolloTray(); }
                                 catch(UnauthorizedAccessException) {}
                                 catch(IOException) {}
                             }
                         }
-                        finally { result=Availability.SetElevated(false); }
+                        finally {
+                            try{display.Reset();}
+                            finally{result=Availability.SetElevated(false);}
+                        }
                         return result;
                     }
                     finally { ownership.ReleaseMutex(); }

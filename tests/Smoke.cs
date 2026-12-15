@@ -293,6 +293,16 @@ internal static class Smoke
             picks.Single(p=>p.AccessibleName=="显示模式").SelectItem("虚拟屏");
             Check(editor.Selected.Follow && editor.Selected.Virtual && editor.Selected.Resolution=="2560x1440","virtual screen defaults to controller monitor");
             picks.Single(p=>p.AccessibleName=="帧率").SelectItem("90 FPS");
+            Check(editor.Selected.Hidden && Profile.Restore(editor.Selected.PreferenceKey).Hidden,"virtual exclusive by default");
+            var shared=editor.Selected.WithHidden(false);
+            Check(!Profile.Restore(shared.PreferenceKey).Hidden && !shared.WireProfile(Size.Empty).Virtual,"shared desktop");
+            var physical=Profile.All[0].WithHidden(true);
+            var wire=physical.WireProfile(new Size(1920,1200));
+            Check(wire.Virtual && wire.Resolution=="1920x1200" && Profile.Restore(physical.PreferenceKey).Hidden && !Profile.All[0].Hidden,"private desktop uses remote resolution");
+            Check(Marshal.SizeOf(typeof(ExclusiveDisplay.Route))==72 && Marshal.SizeOf(typeof(ExclusiveDisplay.Mode))==64,"Windows display config ABI");
+            var snapshot=new ExclusiveDisplay{Routes=new[]{new ExclusiveDisplay.Route{SourceMode=0,TargetMode=1},new ExclusiveDisplay.Route{SourceMode=2,TargetMode=3}},Modes=new[]{new ExclusiveDisplay.Mode{Kind=1},new ExclusiveDisplay.Mode{Kind=2},new ExclusiveDisplay.Mode{Kind=1,X=1920},new ExclusiveDisplay.Mode{Kind=2}}};
+            var single=snapshot.SelectRoutes(p=>p.SourceMode==2,true);
+            Check(single.Routes.Length==1 && single.Routes[0].SourceMode==0 && single.Routes[0].TargetMode==1 && single.Modes[0].X==0 && snapshot.Modes[2].X==1920,"virtual becomes sole origin without changing saved desktop");
             Check(editor.Selected.Fps==90 && editor.Selected.Kbps==30000,"refresh recommendation on FPS change");
         }
         using(var mock=new Form {StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(55,55,640,410),ShowInTaskbar=false})
