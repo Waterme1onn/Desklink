@@ -1,0 +1,214 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+[assembly:System.Reflection.AssemblyTitle("Desklink")]
+[assembly:System.Reflection.AssemblyProduct("Desklink")]
+
+namespace DeskLink
+{
+    internal sealed partial class Desk : Form
+    {
+        readonly DoveAccount accounts = new DoveAccount();
+        DoveUser user;
+        Profile profile=Profile.Restore(LocalSecrets.Get("stream-profile"));
+        readonly InputWell addressField = new InputWell("被控电脑地址",0,253);
+        TextBox address {get{return addressField.Input;}}
+        bool showStats=LocalSecrets.Get("stream-stats")!="off";
+        readonly Label status = new Label { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(630, 0) };
+        readonly Button account = new AccountButton();
+        readonly ScrollViewport bodyScroll=new ScrollViewport {Dock=DockStyle.Fill,Margin=Padding.Empty,BackColor=Theme.Canvas};
+        readonly FlowLayoutPanel body = new FlowLayoutPanel { AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            FlowDirection=FlowDirection.TopDown, WrapContents=false,Margin=Padding.Empty };
+        Process client;
+        RemoteWindow sessionWindow;
+        RemoteWindow.EngineWindowFilter clientWindowFilter;
+        Timer clientWatcher;
+        bool busy;
+
+        public Desk()
+        {
+            BuildWindow();
+        }
+        static void Style(Button btn)
+        {
+            btn.AutoSize = false;
+            using(var font=new Font("Microsoft YaHei UI",10))
+                btn.Size = new Size(Math.Max(80,TextRenderer.MeasureText(btn.Text,font).Width+24),36);
+            btn.FlatStyle = FlatStyle.Flat; btn.FlatAppearance.BorderSize=0;
+            btn.Cursor = Cursors.Hand; btn.Margin = new Padding(0,0,8,0);
+        }
+        Button Button(string title, Func<Task> run)
+        {
+            var btn = new DeskButton { Text = title }; Style(btn);
+            btn.Click += async (s,e) => await Busy(run); return btn;
+        }
+        async Task Busy(Func<Task> run)
+        {
+            if(busy || IsDisposed)return;
+            busy=true;
+            try { await run(); }
+            catch (Exception e) { status.Text = "操作未完成：" + e.GetBaseException().Message; }
+            finally {busy=false;}
+        }
+        bool ClientOpen { get { return sessionWindow!=null; } }
+        async Task StartClient(string target, string peerAddress=null)
+        {
+            int attempt=streamAttempt;
+            var activePeer=peer;
+            string host=Profile.ValidateHost(peerAddress??address.Text);
+            if(peerAddress==null) {
+                if(restoringView && user==null)throw new InvalidOperationException("正在恢复账号，请稍候。");
+                if(HasSession)throw new InvalidOperationException("请先结束当前连接。");
+                if(user!=null){
+                    var requestingUser=user;
+                    var current=await accounts.Session();
+                    if(IsDisposed || user!=requestingUser)return;
+                    if(current==null || current.uid!=user.uid){
+                        await ResetAccount();
+                        throw new InvalidOperationException("会话已失效，请重新登录。");
+                    }
+                }
+            }
+            long uid=user==null?0:user.uid;
+            string exe=await Task.Run(()=>Kit.Client(uid));
+            if(IsDisposed || attempt!=streamAttempt ||
+                (peerAddress!=null?(peer!=activePeer || ending || !pending):HasSession))return;
+            var preference=peerAddress==null?null:deviceProfilePreference;
+            var selected=preference==null?profile:Profile.Restore(LocalSecrets.Get(preference),profile);
+            string folder=Kit.ProfileFolder(uid);
+            sessionName=target??host;
+            sessionWindow=new RemoteWindow(sessionName,selected,peerAddress!=null,showStats);
+            ConfigureRemoteWindow();
+
+            RefreshSession();
+            try {
+                if(peerAddress==null && !await CanStream(exe,host,folder)){
+                    if(IsDisposed || attempt!=streamAttempt)return;
+                    bool paired=await PairDirect(exe,host,folder);
+                    if(IsDisposed || attempt!=streamAttempt)return;
+                    if(!paired){await DisconnectSession();return;}
+                }
+                if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
+                playback=new Playback {Host=host,Executable=exe,Folder=folder,Tunnel=peerAddress!=null,Profile=selected,
+                    ProfilePreference=preference,Sound=playSound,Mbps=selected.Rate(preference),
+                    Compatible=LocalSecrets.Get("software-decode")=="on"};
+                LaunchPlayback();
+                if(PeerSupportsLock)SendLockPreference();
+            } catch {
+                CloseClient();
+                if(peerAddress==null){sessionName=null;RefreshSession();}
+                throw;
+            }
+        }
+        void LaunchPlayback()
+        {
+            incomingFps=null;
+            incomingKbps=null;
+            sessionWindow.TargetMbps=playback.Mbps;
+            client=QuietMoonlight(playback.Executable,playback.Profile.Arguments(playback.Host,playback.Tunnel,playback.Compatible,playback.Mbps),playback.Folder,playback.Sound);
+            RemoteWindow.AllowClientActivation(client.Id);
+            clientWindowFilter=new RemoteWindow.EngineWindowFilter(client);
+            client.BeginOutputReadLine();
+            client.BeginErrorReadLine();
+            var deadline=DateTime.UtcNow.AddSeconds(30);
+            var starting=client;
+            bool sawVideo=false;
+            starting.Exited+=(s,e)=>{
+                try {
+                    BeginInvoke(new Action(async()=>{
+                        if(IsDisposed || client!=starting)return;
+                        await DisconnectSession();
+                        if(!IsDisposed && !sawVideo)status.Text="远程桌面未打开。请检查对方的接入状态、桌面入口和网络。";
+                    }));
+                } catch(InvalidOperationException) {}
+            };
+            starting.EnableRaisingEvents=true;
+            clientWatcher=new Timer {Interval=50};
+            clientWatcher.Tick+=async(s,e)=>{
+                if(client!=starting || sessionWindow==null)return;
+                bool exited=starting.HasExited;
+                if(!exited)sessionWindow.CheckVideo(client);
+                if(sessionWindow.Streaming){
+                    sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
+                } else if(exited || DateTime.UtcNow>deadline) {
+                    await DisconnectSession();
+                    if(!IsDisposed)status.Text="远程桌面未打开。请检查对方的接入状态、桌面入口和网络。";
+                }
+            };
+            clientWatcher.Start();
+        }
+        void CloseClient()
+        {
+            if(clientWatcher!=null){clientWatcher.Dispose();clientWatcher=null;}
+            var window=sessionWindow;sessionWindow=null;
+            var process=client;client=null;
+            if(process!=null) {
+                try {EndQuiet(process,window!=null && window.RequestCloseVideo());}
+                catch(System.ComponentModel.Win32Exception) {}
+                finally {process.Dispose();}
+            }
+            if(clientWindowFilter!=null){clientWindowFilter.Dispose();clientWindowFilter=null;}
+            if(window!=null)window.Dispose();
+        }
+        async Task Account()
+        {
+            if (user != null)
+            {
+                using(var dialog=DeskDialogs.Account(user,deviceRows,LocalId()))
+                    if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                if(HasSession)throw new InvalidOperationException("请先结束当前会话，再退出登录。");
+                LocalSecrets.Clear("session");
+                await Task.WhenAll(ResetAccount(),accounts.Logout());
+                status.Text="已退出账号。";return;
+            }
+            using (var login=DeskDialogs.Login(async (name,password)=>{user=await accounts.Login(name,password);}))
+                if(login.ShowDialog(this)!=DialogResult.OK)return;
+            account.Text = user.username; status.Text="";
+            LocalSecrets.Save("session",accounts.SessionCookie());
+            await ConnectOnLogin();
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { DisposeBackground();CloseClient();StopPeer();accounts.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+    internal static class App
+    {
+        [STAThread] static int Main(string[] args)
+        {
+            if(args.Length==4 && args[0]=="--apollo-lifetime")
+                return HostLifetime.Watch(args[1],args[2],args[3]);
+            if (args.Length == 1 && (args[0] == "--enable-access" || args[0] == "--disable-access"))
+                return Availability.SetElevated(args[0] == "--enable-access");
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            if(args.Length==4 && args[0]=="--apply-update") return Updates.Apply(args[1],args[2],args[3]);
+            if(args.Length==2 && args[0]=="--install")return Startup.Install(args[1]);
+            if(!Startup.Installed || !DirectPeer.Elevated())return Startup.OpenInstalled();
+            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            bool created;
+            using(var bell=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,Startup.Bell,out created)) {
+                if(!created){bell.Set();return 0;}
+                try {
+                    using(var desk=new Desk()) {
+                        desk.Background(args.Length==1 && args[0]=="--background",bell);
+                        if(args.Length==1 && args[0]=="--update-failed")desk.NotifyUpdateFailure();
+                        Application.Run(desk);
+                    }
+                } finally {
+                    ComponentJob.Close();
+                    HostLifetime.Stop(true);
+                }
+            }
+            return 0;
+        }
+    }
+}

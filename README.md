@@ -1,0 +1,41 @@
+# Desklink
+
+Windows x64 远程桌面客户端。每台电脑都可以发起或接收连接，面向两台个人电脑之间的日常远控。
+
+![Desklink 图标](brand/DoveDesk.png)
+
+登录同一个 dove.best 账号后，可以在「我的设备」查看在线电脑、连接桌面或请求对方安装官方更新。开启自动接入会允许同账号设备在无需现场确认的情况下连接，请只在自己有权管理的设备上使用。可从托盘结束会话或退出程序。
+
+客户端通过 dove.best 交换连接信息，使用 Pion WebRTC 和 Wintun 建立 UDP 直连，串流由 Apollo 和 Moonlight 提供。网络限制导致直连失败时没有中继回退。账号服务和信令服务独立部署。
+
+## 在另一台电脑上开发
+
+使用 Windows x64、PowerShell 7、Git、.NET Framework 4.8 和 Go 1.24 或更高版本。构建脚本使用系统的 Framework64 C# 编译器。
+
+```powershell
+git clone https://github.com/Waterme1onn/Desklink.git
+Set-Location Desklink
+./build.ps1 -UiPreview
+./tests/smoke.ps1 -ClientOnly
+go -C peer test ./...
+```
+
+启动界面预览可运行 `./.toolchain/ui-preview/DoveDesk-Preview.exe`。预览会打开真实窗口，测试结束后请关闭。完整账号集成测试另需维护者的站点项目和 Node.js，可运行 `./tests/smoke.ps1 -Site <站点项目目录>`。
+
+## 本地打包
+
+```powershell
+./prepare.ps1
+./package.ps1
+```
+
+准备脚本从上游下载固定版本并核对 SHA-256。也可用 `./prepare.ps1 -Cache <缓存目录>` 指定已有的三个原始下载文件。打包脚本生成根目录下的完整 Windows ZIP，以及 `update-assets` 下的增量包和版本清单。安装时解压完整包，运行 Desklink.exe。首次安装会申请管理员权限并配置 Windows 登录启动任务，可在「此电脑」修改。
+
+## 组件与许可
+
+本仓库公开客户端源码。Desklink 自有代码尚未指定开源许可证。第三方组件各自适用其上游许可，打包分发时请核对相应版本的许可、通知和源码提供要求。
+
+- [Apollo 0.4.6](https://github.com/ClassicOldSong/Apollo/tree/v0.4.6) 提供主机串流服务。
+- [Moonlight Qt 6.2.0](https://github.com/moonlight-stream/moonlight-qt/tree/v6.2.0) 负责播放与输入。
+- [Wintun 0.14.1](https://www.wintun.net/) 使用官方 x64 DLL，预编译许可随完整包提供。
+- [Pion WebRTC](https://github.com/pion/webrtc) 及其余 Go 依赖的版本见 [go.mod](peer/go.mod)，打包脚本收集其许可文件。
