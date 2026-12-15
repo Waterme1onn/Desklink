@@ -77,7 +77,7 @@ namespace DeskLink
         }
         async Task RestoreLogin()
         {
-            if(restoring || IsDisposed || busy)return;
+            if(restoring || IsDisposed || busy || assisting)return;
             var token=LocalSecrets.Get("session");
             if(token==null) {restoreTimer.Stop();return;}
             restoring=true;
@@ -110,7 +110,7 @@ namespace DeskLink
             string accessError=null;
             if(LocalSecrets.Get("receive")!="off") {
                 status.Text="正在准备本机接入组件…";
-                try {await Task.Run(()=>HostLifetime.Prepare());}
+                try {await Task.Run(()=>HostLifetime.Prepare());if(LocalSecrets.Get("assist-cleanup")!=null){await RevokeInvites();LocalSecrets.Clear("assist-cleanup");}}
                 catch(Exception e) {accessError=e.GetBaseException().Message;}
             }
             if(IsDisposed)return;

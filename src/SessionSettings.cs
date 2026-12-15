@@ -44,26 +44,10 @@ namespace DeskLink
             bool canLock=PeerSupportsLock;
             bool restart=false;
             using(var dialog=new DeskDialog("会话设置","更改画质、码率、解码或声音后，远程画面会重新打开。",648,null,width:594)) {
-                dialog.Controls.Add(DeskDialog.Copy("画质",30,105,517,22,10,true));
-                var rate=new BitrateSlider {Location=new Point(30,326),Width=533};
+                var editor=new StreamControls(533,selected,active.ProfilePreference,Screen.FromHandle(window.DialogOwner.Handle).Bounds.Size,!assisting){Location=new Point(30,115)};
+                var rate=editor.Rate;
                 rate.SetProfile(selected,active.Mbps);
-                dialog.Controls.Add(rate);
-                var drafts=new System.Collections.Generic.Dictionary<Profile,int>();
-                var choices=new DeskButton[Profile.All.Length];
-                for(int i=0;i<choices.Length;i++){
-                    var option=Profile.All[i];
-                    var button=new ProfileChoice(option) {Size=new Size(260,56),
-                        Location=new Point(30+i%2*273,135+i/2*63),Selected=option==selected};
-                    choices[i]=button;
-                    button.Click+=(s,e)=>{
-                        drafts[selected]=rate.Value;
-                        selected=option;
-                        int draft;
-                        rate.SetProfile(option,drafts.TryGetValue(option,out draft)?draft:option.Rate(active.ProfilePreference));
-                        foreach(var choice in choices){choice.Selected=choice==button;choice.Invalidate();}
-                    };
-                    dialog.Controls.Add(button);
-                }
+                dialog.Controls.Add(editor);
                 var sound=SessionOption(dialog,"播放远程声音",active.Sound,383);
                 var lockSetting=SessionOption(dialog,"会话结束后锁定被控电脑",canLock && lockAfter,424);
                 lockSetting.Enabled=canLock;
@@ -80,6 +64,14 @@ namespace DeskLink
                 reopen.Click+=(s,e)=>{restart=true;dialog.DialogResult=DialogResult.OK;};
                 dialog.Controls.Add(reopen);
                 if(dialog.ShowDialog(window.DialogOwner)!=DialogResult.OK || sessionWindow!=window || ending)return;
+                selected=editor.Selected;
+                if(selected.Virtual && !active.Profile.Virtual){
+                    if(!await CanStream(active.Executable,active.Host,active.Folder,"Virtual Display")){
+                        DeskDialog.Prompt(window.DialogOwner,"虚拟屏未就绪","请检查对方电脑的 Apollo 虚拟显示器驱动。原会话仍在运行。","知道了",false);
+                        return;
+                    }
+                    if(sessionWindow!=window || ending)return;
+                }
                 if(canLock && lockAfter!=lockSetting.Selected){
                     LocalSecrets.Save("stream-lock",lockSetting.Selected?"on":"off");
                     lockAfter=lockSetting.Selected;
@@ -87,8 +79,9 @@ namespace DeskLink
                 }
                 bool show=visibility.Selected;
                 if(!restart && selected==active.Profile && rate.Value==active.Mbps && sound.Selected==active.Sound && compatible.Selected==active.Compatible){window.SetOverlayEnabled(show);return;}
-                if(rate.Value!=selected.Rate(active.ProfilePreference)) {
+                if(rate.Value!=selected.Rate(active.ProfilePreference) || rate.Value!=active.Mbps) {
                     LocalSecrets.Save(selected.RateKey(active.ProfilePreference),rate.Value.ToString());
+                    if(active.ProfilePreference!=null)LocalSecrets.Save(active.ProfilePreference,selected.PreferenceKey);
                     if(active.ProfilePreference==null)RefreshProfiles();
                 }
                 active.Mbps=rate.Value;
@@ -100,6 +93,7 @@ namespace DeskLink
                 }
                 LocalSecrets.Save("stream-sound",sound.Selected?"on":"off");
                 playSound=sound.Selected;
+                RefreshStreamOptions();
                 active.Profile=selected;active.Sound=playSound;
                 await RestartPlayback(active,show);
             }

@@ -104,14 +104,16 @@ namespace DeskLink
             outer.Controls.Add(rail,0,0); outer.Controls.Add(main,1,0); Controls.Add(outer);
             body.Padding = new Padding(32,2,12,12);
             bodyScroll.Mount(body);
-            tabs = new[] { Button("我的设备", () => Page(0)), Button("此电脑", () => Page(1)), Button("直接连接", () => Page(2)) };
-            var glyphs=new[]{"\uE8A7","\uE7F4","\uE71B"};
+            tabs = new[] { Button("我的设备", () => Page(0)), Button("此电脑", () => Page(1)), Button("远程协助", () => Page(2)), Button("串流设置",()=>Page(3)) };
+            var glyphs=new[]{"\uE8A7","\uE7F4","\uE71B","\uE9E9"};
             for (int i=0;i<tabs.Length;i++) {
                 var tab=tabs[i]; tab.AutoSize=false; tab.Size=new Size(162,42); tab.Location=new Point(20,101+i*51);
                 ((DeskButton)tab).Glyph=glyphs[i]; ((DeskButton)tab).Navigation=true;
                 tab.FlatAppearance.BorderSize=0; rail.Controls.Add(tab);
             }
             body.Controls.Add(devices); body.Controls.Add(local); body.Controls.Add(direct);
+            body.Controls.Add(streamPage);
+            streamPage.Controls.Add(Caption("串流设置",25,true));
 
             devices.Controls.Add(Caption("我的设备",25,true));
             devices.Controls.Add(list);
@@ -128,6 +130,16 @@ namespace DeskLink
             pageNotice.Text="";
             UpdateFooter();
             devices.Visible = page == 0; local.Visible = page == 1; direct.Visible = page == 2;
+            streamPage.Visible=page==3;
+            if(page==2){
+                if(assistID==null)assistID=AssistNumber(OwnerKey());
+                ownNumber.Text=FormatNumber(assistID);
+                if(remoteId.Input.Text.Length==0){
+                    var recent=RecentIds(LocalSecrets.Get("assist-history")).FirstOrDefault();
+                    if(recent!=null)remoteId.Input.Text=FormatNumber(recent);
+                }
+                RefreshLan();
+            }
             bodyScroll.ScrollTo(0);
             for (int i=0;i<tabs.Length;i++) { ((DeskButton)tabs[i]).Selected=i==page; tabs[i].Invalidate(); }
             if(page==1){RefreshAccessSurface();return ReadStartupSetting();}
@@ -189,35 +201,15 @@ namespace DeskLink
                 if(!restoringView){
                     var cta=user==null ? Button("登录",Account) : Button("绑定此电脑",Bind);
                     cta.Location=new Point(29,130); ((DeskButton)cta).Primary=true; empty.Controls.Add(cta);
+                    if(user==null){
+                        var guest=Button("免登录协助",()=>Page(2));
+                        guest.Location=new Point(126,130);empty.Controls.Add(guest);
+                    }
                 }
                 list.Controls.Add(empty); return;
             }
             string own = knownLocalId ?? (user==null?null:LocalId());
-            foreach (var device in items)
-            {
-                bool self=device.id==own, reachable=online.Contains(device.id);
-                var row = new DeskCard { Width = 667, Height = 79, Margin = new Padding(0,0,0,7) };
-                var name = Caption(device.name,12,true); name.Location = new Point(76,8); name.AutoSize = false; name.Size = new Size(360,23); name.AutoEllipsis = true;
-                var state = Caption(self ? "本机" : reachable ? "● 可连接" : signedIn.Contains(device.id) ?
-                    "● 已登录" : signalUp ? "○ 离线" : "○ 正在获取在线状态",9,false);
-                string version=DeviceVersion(device.id);
-                if(!self && signalUp && !String.IsNullOrEmpty(version))state.Text+="   ·   v"+version;
-                state.Location = new Point(77,38); state.ForeColor=reachable?Color.FromArgb(12,113,83):Theme.Quiet; row.Controls.Add(name); row.Controls.Add(state);
-                row.Controls.Add(new MonitorMark {Left=18,Top=15});
-                var action = self ? Button("设置", () => Page(1)) : Button("连接", () => ConnectDevice(device));
-                action.Enabled=self || user!=null;
-                action.Location = new Point(564,18); row.Controls.Add(action); list.Controls.Add(row);
-                if (!self) {
-                    if (reachable) ((DeskButton)action).Primary=true;
-                    if(updateTarget==device.id || (reachable && DeviceNeedsUpdate(version,publishedVersion))) {
-                        var update=Button(updateTarget==device.id?updateState:"更新",()=>UpdateDevice(device));
-                        update.SetBounds(472,18,80,36);
-                        update.Enabled=updateTarget==null;
-                        action.Enabled=updateTarget!=device.id && user!=null;
-                        row.Controls.Add(update);
-                    }
-                }
-            }
+            if(visibleAccount!=null)BuildDeviceCards(items,own,visibleAccount.uid);
         }
         async Task Bind()
         {

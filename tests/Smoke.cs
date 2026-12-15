@@ -89,6 +89,8 @@ internal static class Smoke
         readonly bool configured;
         public string password;
         public bool changed;
+        public bool removed;
+        string pairedName;
         bool pinReleased;
         public ApolloFixture(bool configured){this.configured=configured;}
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
@@ -108,15 +110,19 @@ internal static class Smoke
                     Check((string)body["password"]==password,"invalid local Apollo login");break;
                 case "/api/clients/list":
                     result.Content=new StringContent(pinReleased
-                        ? "{\"status\":true,\"named_certs\":[{\"name\":\"Existing\",\"uuid\":\"one\"},{\"name\":\"Dove Desk aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"uuid\":\"two\"}]}"
+                        ? "{\"status\":true,\"named_certs\":[{\"name\":\"Existing\",\"uuid\":\"one\"},{\"name\":\""+pairedName+"\",\"uuid\":\"two\"}]}"
                         : "{\"status\":true,\"named_certs\":[{\"name\":\"Existing\",\"uuid\":\"one\"}]}");break;
                 case "/api/pin":
+                    pairedName=(string)body["name"];
                     Check((string)body["pin"]=="1234","PIN not forwarded to local Apollo");
                     pinReleased=true; result.Content=new StringContent("{\"status\":true}");break;
                 case "/api/clients/update":
                     Check((string)body["uuid"]=="two" && (int)body["perm"]==((7<<24)|(3<<11)) &&
                         (bool)body["allow_client_commands"]==false,"pair scope or permissions changed");
                     changed=true; result.Content=new StringContent("{\"status\":true}");break;
+                case "/api/clients/unpair":
+                    Check((string)body["uuid"]=="two","unrelated client removed");
+                    removed=true;result.Content=new StringContent("{\"status\":true}");break;
                 default: throw new Exception("unexpected Apollo request");
             }
             return result;
@@ -130,6 +136,14 @@ internal static class Smoke
             Check(saved!=null && saved==fresh.password,"managed Apollo password missing");
             paired.Complete("1234",new string('a',32),CancellationToken.None).GetAwaiter().GetResult();
             Check(fresh.changed,"new same-account device did not receive desktop access");
+            paired.RevokeTemporary(CancellationToken.None).GetAwaiter().GetResult();
+            Check(!fresh.removed,"normal pairings must survive temporary cleanup");
+        }
+        var temporary=new ApolloFixture(false);
+        using(var session=ApolloPairing.Open(temporary,()=>null,v=>{},CancellationToken.None).GetAwaiter().GetResult()){
+            session.Complete("1234",new string('a',32),CancellationToken.None,true).GetAwaiter().GetResult();
+            session.RevokeTemporary(CancellationToken.None).GetAwaiter().GetResult();
+            Check(temporary.removed,"temporary access must be revoked");
         }
         var existing=new ApolloFixture(true);
         using(var unchanged=ApolloPairing.Open(existing,()=>null,v=>{throw new Exception("existing credential overwritten");},
@@ -180,6 +194,14 @@ internal static class Smoke
         }
         if(args.Length==1 && args[0]=="--job-child"){Thread.Sleep(15000);return 1;}
         TestAbruptExit();
+        Check(Desk.AssistNumber(new string('a',64))=="338963720928","stable device ID matches worker");
+        Check(Desk.RecentIds("123456789012,234567890123,broken","234567890123").SequenceEqual(new[]{"234567890123","123456789012"}),"history contains only valid device ids");
+        Check(Desk.LanAddress(new byte[]{192,168,1,10}) && !Desk.LanAddress(new byte[]{198,18,0,1}),"ignore TUN addresses");
+        using(var testImage=new Bitmap(640,480)){
+            using(var g=Graphics.FromImage(testImage))g.Clear(Color.Red);
+            string data=Wallpaper.Pack(testImage);
+            using(var thumb=Wallpaper.Decode(data))Check(thumb.Width==240 && thumb.GetPixel(90,15).R>230 && !Wallpaper.Valid("bad"),"fixed thumbnail layout");
+        }
         var published=new Version(0,3,10);
         Check(Desk.DeviceNeedsUpdate("0.3.9",published) && Desk.DeviceNeedsUpdate("0.2.16",published)
             && !Desk.DeviceNeedsUpdate("0.3.10",published) && !Desk.DeviceNeedsUpdate("0.3.11",published)
@@ -190,6 +212,9 @@ internal static class Smoke
         Check(availableNotes.StartsWith("v9.1.2 · 新版本\n新增内容") && availableNotes.EndsWith(currentNotes),"new notes precede current notes");
         Check(currentNotes.Contains("\n\nv0.2.10\n") && currentNotes.Contains("\n\nv0.2.0\n"),"previous versions follow current notes");
         var office=Profile.Restore("2560x1440@30");
+        var follow=Profile.Restore("virtual-auto@60").ForScreen(new Size(2560,1440));
+        Check(follow.Virtual && follow.Follow && follow.Kbps==20000 && follow.Arguments("localhost").Contains("\"Virtual Display\" --resolution 2560x1440") && follow.Arguments("localhost").Contains("--quit-after "),"virtual display and native resolution");
+        Check(follow.ForScreen(new Size(3840,2160)).Kbps==45000 && Profile.Restore("3840x2160@120").Kbps==80000,"recommended rates");
         Check(office.Arguments("192.168.1.99",true,true).Contains("--resolution 2560x1440 --fps 30 --bitrate 12000") &&
             office.Arguments("192.168.1.99",true,true).Contains("--video-codec H.264 --video-decoder software") &&
             office.Arguments("192.168.1.99").Contains("--video-decoder auto"),"1440p30 and optional software decoding");
@@ -224,7 +249,14 @@ internal static class Smoke
         TestAutomaticSetup();
         System.Windows.Forms.Application.EnableVisualStyles();
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-        using(var graphic=GuideView.ShortcutGraphic())Check(graphic.Width==1000,"shortcut graphic");
+        using(var graphic=GuideView.ShortcutGraphic())Check(graphic.Width==1440 && graphic.Height==864,"shortcut graphic");
+        using(var editor=new StreamControls(540,Profile.All[0],null,new Size(2560,1440))){
+            var picks=editor.Controls.OfType<DeskPicker>().ToArray();
+            picks.Single(p=>p.AccessibleName=="显示模式").SelectItem("虚拟屏");
+            Check(editor.Selected.Follow && editor.Selected.Virtual && editor.Selected.Resolution=="2560x1440","virtual screen defaults to controller monitor");
+            picks.Single(p=>p.AccessibleName=="帧率").SelectItem("90 FPS");
+            Check(editor.Selected.Fps==90 && editor.Selected.Kbps==30000,"refresh recommendation on FPS change");
+        }
         using(var mock=new Form {StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(55,55,640,410),ShowInTaskbar=false})
         using(var remote=new RemoteWindow("Preview",Profile.All[0],true,true)){
             mock.Show();
@@ -234,6 +266,12 @@ internal static class Smoke
             remote.UpdateMetrics(14,59,11420);
             var bar=Application.OpenForms.OfType<SessionOverlay>().Single();
             Check(bar.Controls.OfType<Label>().Any(l=>l.Text.Contains("59 FPS") && l.Text.Contains("11.4 Mbps")),"video stats");
+            var clickButton=typeof(Button).GetMethod("OnClick",BindingFlags.NonPublic|BindingFlags.Instance);
+            clickButton.Invoke(bar.HideButton,new object[]{EventArgs.Empty});
+            remote.UpdateMetrics(25,30,9000);
+            Check(remote.Streaming && !remote.OverlayEnabled && bar.Reopen.Visible && bar.Width==22,"collapsed overlay keeps edge control");
+            clickButton.Invoke(bar.Reopen,new object[]{EventArgs.Empty});
+            Check(remote.OverlayEnabled && !bar.Reopen.Visible && bar.Width>100 && bar.Controls.OfType<Label>().Any(l=>l.Text.Contains("30 FPS")),"edge button restores live stats");
             if(GetForegroundWindow()!=mock.Handle)remote.ToggleFullscreen();else SendMessage(bar.Handle,0x312,(IntPtr)Keys.F11,IntPtr.Zero);
             Check(mock.Bounds==Screen.FromControl(mock).Bounds,"F11 fullscreen "+mock.Bounds+" expected "+Screen.FromControl(mock).Bounds+" focus "+mock.ContainsFocus+" "+bar.Full.AccessibleName);
             if(GetForegroundWindow()!=mock.Handle)remote.ToggleFullscreen();else SendMessage(bar.Handle,0x312,(IntPtr)Keys.Escape,IntPtr.Zero);
@@ -262,6 +300,7 @@ internal static class Smoke
         using (var form = new Desk()) {
             Check(form.Controls.Count > 0, "launch window");
             const BindingFlags sessionFields=BindingFlags.NonPublic|BindingFlags.Instance;
+            typeof(Desk).GetField("assistID",sessionFields).SetValue(form,"123456789012");
             var sessionCard=(System.Windows.Forms.Control)typeof(Desk).GetField("sessionCard",sessionFields).GetValue(form);
             var footer=(System.Windows.Forms.RowStyle)typeof(Desk).GetField("footerRow",sessionFields).GetValue(form);
             form.Page(2).GetAwaiter().GetResult();

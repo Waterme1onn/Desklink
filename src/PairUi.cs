@@ -34,14 +34,14 @@ namespace DeskLink
                 try {process.Kill();process.WaitForExit(1000);} catch(InvalidOperationException){}
             }
         }
-        internal static async Task<bool> CanStream(string exe,string ip,string folder)
+        internal static async Task<bool> CanStream(string exe,string ip,string folder,string entry="Desktop")
         {
             using(var list=QuietMoonlight(exe,"list "+Profile.ValidateHost(ip),folder)) {
                 var names=list.StandardOutput.ReadToEndAsync();
                 var errors=list.StandardError.ReadToEndAsync();
                 if(!await Task.Run(()=>list.WaitForExit(8000))) {await Task.Run(()=>EndQuiet(list));return false;}
                 await errors;
-                return list.ExitCode==0 && (await names).IndexOf("Desktop",StringComparison.OrdinalIgnoreCase)>=0;
+                return list.ExitCode==0 && (await names).IndexOf(entry,StringComparison.OrdinalIgnoreCase)>=0;
             }
         }
         async Task<bool> PairDirect(string exe,string ip,string folder)
@@ -77,9 +77,11 @@ namespace DeskLink
             string ip=Profile.ValidateHost(evt.address);
             var connection=peer;
             int version=streamAttempt;
-            string folder=Kit.ProfileFolder(user.uid);
-            string exe=await Task.Run(()=>Kit.Client(user.uid));
-            if(await CanStream(exe,ip,folder))return;
+            long uid=assisting?0:user.uid;
+            string folder=Kit.ProfileFolder(uid);
+            string exe=await Task.Run(()=>Kit.Client(uid));
+            if(peer!=connection || ending || version!=streamAttempt)return;
+            if(!assisting && await CanStream(exe,ip,folder))return;
             if(peer!=connection || ending || version!=streamAttempt) return;
             status.Text="正在自动完成首次配对…";
             string pin=ApolloPairing.RandomPin();
@@ -115,7 +117,7 @@ namespace DeskLink
             try {
                 using(var admin=await ApolloPairing.Open(lifetime.Token)) {
                     if(admin==null) throw new InvalidOperationException("已有 Apollo 管理账号。请保留现有配置，通过「配对管理」完成兼容设置。");
-                    await admin.Complete(evt.detail,evt.session,lifetime.Token);
+                    await admin.Complete(evt.detail,evt.session,lifetime.Token,assisting);
                     ok=true;
                 }
             } catch(Exception e) {

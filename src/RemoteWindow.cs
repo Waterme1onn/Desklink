@@ -39,11 +39,13 @@ namespace DeskLink
             };
             overlay.Toggle.Click+=(s,e)=>{overlay.Expanded=!overlay.Expanded;RefreshOverlay();MoveOverlay();};
             overlay.HideButton.Click+=(s,e)=>SetOverlayEnabled(false);
+            overlay.Reopen.Click+=(s,e)=>SetOverlayEnabled(true);
             overlay.Settings.Click+=(s,e)=>{if(SettingsRequested!=null)SettingsRequested();};
             overlay.Dragged+=OverlayDragged;
             overlay.Full.Click+=(s,e)=>ToggleFullscreen();
             overlay.Shortcut+=key=>{
                 if(video==IntPtr.Zero || GetForegroundWindow()!=video)return;
+                if(key==Keys.H)SetOverlayEnabled(!overlayEnabled);
                 if(key==Keys.F11 || (key==Keys.Escape && fullscreen))ToggleFullscreen();
             };
             overlay.DragFinished+=()=>{
@@ -58,6 +60,8 @@ namespace DeskLink
         {
             if(overlayEnabled==enabled)return;
             overlayEnabled=enabled;
+            overlay.SetCollapsed(!enabled);
+            RefreshOverlay();
             MoveOverlay();
             if(OverlayVisibilityChanged!=null)OverlayVisibilityChanged();
         }
@@ -73,6 +77,7 @@ namespace DeskLink
         }
         void RefreshOverlay()
         {
+            if(!overlayEnabled)return;
             string route=tunnel?"P2P":"直连";
             if(latency>0)route+=" · "+latency+" ms";
             var detail="目标  "+resolution+" · "+targetFps+" FPS\n码率  "+TargetMbps+" Mbps";
@@ -161,11 +166,12 @@ namespace DeskLink
         void MoveOverlay()
         {
             Rectangle area;
-            if(!overlayEnabled || !TryGetOverlayArea(out area)){
+            if(!TryGetOverlayArea(out area)){
                 if(overlay.Visible)overlay.Hide();
                 return;
             }
-            var location=OverlayLocation(area,overlayPosition);
+            var location=overlayEnabled?OverlayLocation(area,overlayPosition):
+                new Point(area.Right+OverlayInset-2,area.Top+area.Height/2);
             if(overlay.Location!=location)overlay.Location=location;
             if(!overlay.Visible)overlay.Show(new Owner(video));
         }
@@ -242,6 +248,7 @@ namespace DeskLink
     {
         readonly Label link=new Label(), metrics=new Label();
         internal readonly Button Full=new OverlayButton();
+        internal readonly Button Reopen=new OverlayButton();
         internal event Action<Keys> Shortcut;
         internal readonly Button Toggle=new OverlayButton(), Settings=new OverlayButton(), HideButton=new OverlayButton();
         internal event Action<Point> Dragged;
@@ -267,6 +274,10 @@ namespace DeskLink
             Controls.Add(Full);
             Setup(Settings,"⚙","会话设置");
             Setup(HideButton,"×","隐藏悬浮条");
+            Setup(Reopen,"‹","显示悬浮条 (Ctrl + Alt + H)");
+            Reopen.Font=new Font("Segoe UI",16,FontStyle.Bold);
+            Reopen.Visible=false;
+            Controls.Add(Reopen);
             Controls.AddRange(new Control[]{link,metrics,Toggle,Settings,HideButton});
             foreach(var surface in new Control[]{this,link,metrics}){
                 surface.Cursor=Cursors.SizeAll;
@@ -283,6 +294,17 @@ namespace DeskLink
                 surface.MouseUp+=(s,e)=>{if(dragSurface==surface){FinishDrag();surface.Capture=false;}};
                 surface.MouseCaptureChanged+=(s,e)=>{if(dragSurface==surface && !surface.Capture)FinishDrag();};
             }
+        }
+        internal void SetCollapsed(bool collapsed)
+        {
+            SuspendLayout();
+            foreach(Control c in Controls)c.Visible=c==Reopen?collapsed:!collapsed;
+            BackColor=collapsed?Theme.AccentDark:Color.FromArgb(18,20,27);
+            if(collapsed){
+                ClientSize=new Size(22,44);
+                Reopen.Bounds=ClientRectangle;
+            }
+            ResumeLayout();
         }
         void FinishDrag()
         {

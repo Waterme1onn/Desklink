@@ -52,6 +52,7 @@ namespace DeskLink
         async Task DisconnectSession()
         {
             if(ending)return;
+            if(assisting){await EndAssist("临时协助已结束，连接码已失效。");return;}
             if(!HasSession)return;
             bool inbound=hostBusy || hostClients.Length>0;
             bool usePeer=(pending && sessionWindow==null) || peerSession!=null;
@@ -103,6 +104,7 @@ namespace DeskLink
         }
         async Task EnterPin()
         {
+            if(assisting)throw new InvalidOperationException("临时协助期间不能手动配对。");
             using(var dialog=new DeskDialog("录入配对码","输入控制电脑在 Desklink 里显示的四位配对码。",310,"\uE72E")) {
                 var input=new InputWell("四位配对码",165,4);
                 var submit=DeskDialog.Action("确认配对",true);

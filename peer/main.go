@@ -35,8 +35,8 @@ type message struct {
 }
 
 type config struct {
-	Device, Cookie, Version string
-	Receive                 bool
+	Device, Cookie, Version, Ticket, AssistID, Owner string
+	Receive                                          bool
 }
 
 var renewSignal = errors.New("renewing account connection")
@@ -44,8 +44,13 @@ var renewSignal = errors.New("renewing account connection")
 func main() {
 	decoder := json.NewDecoder(os.Stdin)
 	var cfg config
-	if err := decoder.Decode(&cfg); err != nil || cfg.Device == "" || cfg.Cookie == "" {
+	if err := decoder.Decode(&cfg); err != nil || cfg.Device == "" || (cfg.Cookie == "" && cfg.Ticket == "") {
 		return
+	}
+	if cfg.Ticket != "" {
+		if _, err := hex.DecodeString(cfg.Ticket); err != nil || len(cfg.Ticket) != 64 || cfg.Cookie != "" {
+			return
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -73,6 +78,12 @@ func main() {
 	}()
 	for ctx.Err() == nil {
 		err := signal(ctx, cfg, commands, signals, &active)
+		if cfg.Ticket != "" {
+			if err != nil && ctx.Err() == nil {
+				emit(message{Kind: "signal-error", Detail: err.Error()})
+			}
+			return
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -99,8 +110,21 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 		url += "&receive=1"
 	}
 	deadline, stop := context.WithTimeout(ctx, 12*time.Second)
+	headers := http.Header{"Cookie": []string{"__Host-dove_account=" + cfg.Cookie}}
+	if cfg.Ticket != "" {
+		url = "wss://dove.best/api/desk-assist"
+		role := "guest"
+		if cfg.Receive {
+			role = "host"
+		}
+		headers = http.Header{"X-Desk-Ticket": {cfg.Ticket}, "X-Desk-Role": {role}}
+		headers.Set("X-Desk-ID", cfg.AssistID)
+		if cfg.Receive {
+			headers.Set("X-Desk-Owner", cfg.Owner)
+		}
+	}
 	ws, response, err := websocket.Dial(deadline, url, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Cookie": []string{"__Host-dove_account=" + cfg.Cookie}},
+		HTTPHeader: headers,
 		HTTPClient: &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	stop()
@@ -196,13 +220,24 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 				emit(m)
 			}
 		case cmd := <-commands:
+			if cfg.Ticket != "" {
+				if cmd.Kind == "assist-accept" && cfg.Receive {
+					if err := send(message{Kind: "assist-accept"}); err != nil {
+						return err
+					}
+					continue
+				}
+				if cmd.Kind != "disconnect" && cmd.Kind != "connect" && cmd.Kind != "pair-pin" && cmd.Kind != "pair-result" {
+					continue
+				}
+			}
 			if cmd.Kind == "update-status" {
 				if err := send(cmd); err != nil {
 					return err
 				}
 				continue
 			}
-			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after") && peer != nil && peer.id == cmd.Session {
+			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after" || cmd.Kind == "wallpaper") && peer != nil && peer.id == cmd.Session {
 				select {
 				case peer.control <- cmd:
 				default:
@@ -229,7 +264,19 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 			}
 			peer = start(ctx, hex.EncodeToString(raw[:]), cfg.Device, cmd.To, "", signals, newPeer, openAdapter)
 		case m := <-incoming:
+			if cfg.Ticket != "" {
+				if m.Kind == "answer" {
+					m.From = cfg.Ticket[:32]
+				}
+				if m.Kind == "offer" {
+					m.From = cfg.Ticket[32:]
+				}
+			}
 			switch m.Kind {
+			case "assist-request", "assist-ready", "assist-exhausted":
+				if cfg.Ticket != "" {
+					emit(message{Kind: m.Kind})
+				}
 			case "pong":
 				lastPong = time.Now()
 			case "check-update":

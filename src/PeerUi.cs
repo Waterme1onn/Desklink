@@ -53,6 +53,8 @@ namespace DeskLink
         async Task OnPeerEvent(PeerEvent evt)
         {
             int generation=peerGeneration;
+            if(assisting && await AssistEvent(evt))return;
+            if(generation!=peerGeneration)return;
             switch (evt.kind)
             {
                 case "check-update":await ReceiveDeviceUpdate(evt.from);return;
@@ -91,23 +93,23 @@ namespace DeskLink
                     if(hostBusy && !peerReady && peerSession==evt.session)ClearPeerSession(null);
                     break;
                 case "incoming":
-                    if(HasSession) {peer.Disconnect();break;}
+                    if(HasSession && !(assisting && assistHosting && assistAccepted && !hostBusy)) {peer.Disconnect();break;}
                     status.Text="";
                     var source=deviceRows.FirstOrDefault(device=>device.id==evt.from);
                     peerSession=evt.session;hostBusy=true;
                     Version.TryParse(evt.fromVersion,out peerVersion);
-                    sessionName=source==null?"同账号设备":source.name;
-                    if(!RemindPeerVersion(evt.fromVersion) && !Visible && tray!=null)
+                    sessionName=assisting?"临时协助 · 访客":source==null?"同账号设备":source.name;
+                    if(!assisting && !RemindPeerVersion(evt.fromVersion) && !Visible && tray!=null)
                         tray.ShowBalloonTip(3000,"收到远程连接","可从 Desklink 托盘菜单中结束被控。",System.Windows.Forms.ToolTipIcon.Info);
                     break;
                 case "remote-version":
                     if(!ending && pending){
                         Version.TryParse(evt.fromVersion,out peerVersion);
-                        RemindPeerVersion(evt.fromVersion);
+                        if(!assisting)RemindPeerVersion(evt.fromVersion);
                     }
                     break;
                 case "lock-after":
-                    if(hostBusy && peerReady && peerSession==evt.session && !ending)
+                    if(!assisting && hostBusy && peerReady && peerSession==evt.session && !ending)
                         lockWhenPeerLeaves=evt.detail=="on";
                     break;
                 case "ready":
@@ -138,9 +140,21 @@ namespace DeskLink
                 case "video-fps":
                     if(peerSession==evt.session){incomingFps=evt.fps;incomingKbps=evt.videoKbps;}
                     break;
+                case "wallpaper":
+                    if(!assisting && !hostBusy && !ending && peerReady && peerSession==evt.session && deviceProfilePreference!=null &&
+                        Wallpaper.Valid(evt.detail) && user!=null){
+                        try{
+                            LocalSecrets.Save("cover-"+deviceProfilePreference,evt.detail);
+                            ShowDevices(deviceRows);
+                        }catch(Exception error){System.Diagnostics.Debug.WriteLine(error.Message);}
+                    }
+                    break;
                 case "video":
                     if(hostBusy && peerSession==evt.session && !ending){
+                        bool firstVideo=!peerVideo;
                         peerVideo=true;
+                        if(!assisting && firstVideo && peerVersion!=null && peerVersion>=new Version(0,3,4) && LocalSecrets.Get("share-cover")!="off")
+                            ShareWallpaper(evt.session);
                         if(!Visible && tray!=null)tray.ShowBalloonTip(3000,"此电脑正被控制","在 Desklink 托盘菜单中可结束被控。",System.Windows.Forms.ToolTipIcon.Info);
                     }
                     break;

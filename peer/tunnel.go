@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -144,6 +145,7 @@ func (p *connection) run(sdp string, out chan<- message,
 	controlReady := make(chan *webrtc.DataChannel, 1)
 	receivedPair := make(chan message, 2)
 	var controlInstalled atomic.Bool
+	var gotCover atomic.Bool
 	install := func(dc *webrtc.DataChannel) {
 		if dc.Label() == "dovedesk-pair-v1" && !controlInstalled.Swap(true) {
 			dc.OnOpen(func() { controlReady <- dc })
@@ -153,6 +155,9 @@ func (p *connection) run(sdp string, out chan<- message,
 				}
 				value := string(m.Data)
 				var packet message
+				if !p.host && len(value) == 40966 && strings.HasPrefix(value, "cover:") && gotCover.CompareAndSwap(false, true) {
+					packet = message{Kind: "wallpaper", Detail: value[6:]}
+				}
 				if p.host && pinValid(value) {
 					packet = message{Kind: "pair-pin", Detail: value}
 				}
@@ -336,6 +341,9 @@ func (p *connection) run(sdp string, out chan<- message,
 		case pairing = <-controlReady:
 			commands = p.control
 		case cmd := <-commands:
+			if p.ready() && p.host && cmd.Kind == "wallpaper" && len(cmd.Detail) == 40960 {
+				_ = pairing.SendText("cover:" + cmd.Detail)
+			}
 			if p.ready() && ((!p.host && cmd.Kind == "pair-pin" && pinValid(cmd.Detail)) ||
 				(p.host && cmd.Kind == "pair-result" && (cmd.Detail == "ok" || cmd.Detail == "error"))) {
 				_ = pairing.SendText(cmd.Detail)

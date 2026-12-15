@@ -32,7 +32,7 @@ namespace DeskLink
             using (var identity = WindowsIdentity.GetCurrent())
                 return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         }
-        public DirectPeer(string id, string cookie, bool receive, Action<PeerEvent> update)
+        public DirectPeer(string id, string cookie, bool receive, Action<PeerEvent> update,string ticket=null,string assistId=null,string owner=null)
         {
             string exe = Path.Combine(Kit.Root,"DovePeer.exe");
             if (!File.Exists(exe)) throw new FileNotFoundException("软件包缺少直连组件，请完整解压。");
@@ -49,7 +49,7 @@ namespace DeskLink
             {
                 ComponentJob.Start(child);
                 child.BeginOutputReadLine();
-                Send(new {Device=id,Cookie=cookie,Receive=receive,Version=Updates.Current.ToString()});
+                Send(new {Device=id,Cookie=cookie,Receive=receive,Version=Updates.Current.ToString(),Ticket=ticket,AssistID=assistId,Owner=owner});
             }
             catch { Dispose(); throw; }
         }
@@ -59,6 +59,7 @@ namespace DeskLink
             child.StandardInput.Flush();
         }
         public void Connect(string id) { Send(new {kind="connect",to=id}); }
+        public void AcceptAssist() { Send(new {kind="assist-accept"}); }
         public void UpdateStatus(string id,string detail) { Send(new {kind="update-status",to=id,detail=detail}); }
         public void Disconnect() { Send(new {kind="disconnect"}); }
         public void PairMessage(string type,string session,string value) {Send(new {kind=type,session=session,detail=value});}

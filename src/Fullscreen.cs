@@ -26,7 +26,7 @@ namespace DeskLink
         Rectangle display;
         Timer settle;
         int checks;
-        bool fullscreen,f11,escape;
+        bool fullscreen,f11,escape,overlayKey;
         IntPtr focusHook;
         WindowEvent focusChanged;
         void WatchFocus()
@@ -40,17 +40,19 @@ namespace DeskLink
             bool active=focusHook!=IntPtr.Zero && Streaming && GetForegroundWindow()==video;
             SetKey(Keys.F11,active,ref f11);
             SetKey(Keys.Escape,active && fullscreen,ref escape);
+            SetKey(Keys.H,active,ref overlayKey);
         }
         void SetKey(Keys key,bool enable,ref bool registered)
         {
             if(enable==registered)return;
-            if(enable)registered=RegisterHotKey(overlay.Handle,(int)key,0x4000,(uint)key);
+            if(enable)registered=RegisterHotKey(overlay.Handle,(int)key,key==Keys.H?0x4003u:0x4000u,(uint)key);
             else {UnregisterHotKey(overlay.Handle,(int)key);registered=false;}
         }
         void ReleaseKeys()
         {
             SetKey(Keys.F11,false,ref f11);
             SetKey(Keys.Escape,false,ref escape);
+            SetKey(Keys.H,false,ref overlayKey);
         }
         void StopWatchingFocus()
         {

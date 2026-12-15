@@ -145,7 +145,7 @@ namespace DeskLink
             }
             SelectItem(values.Length==0?null:values[0]);
         }
-        void SelectItem(object item)
+        internal void SelectItem(object item)
         {
             SelectedItem=item;Text=item==null?"":item.ToString();
             foreach(ToolStripItem option in menu.Items)

@@ -77,12 +77,14 @@ namespace DeskLink
                     }
                 }
             }
-            long uid=user==null?0:user.uid;
+            long uid=assisting || user==null?0:user.uid;
             string exe=await Task.Run(()=>Kit.Client(uid));
             if(IsDisposed || attempt!=streamAttempt ||
                 (peerAddress!=null?(peer!=activePeer || ending || !pending):HasSession))return;
             var preference=peerAddress==null?null:deviceProfilePreference;
             var selected=preference==null?profile:Profile.Restore(LocalSecrets.Get(preference),profile);
+            selected=selected.ForScreen(Screen.FromControl(this).Bounds.Size);
+            if(assisting && selected.Virtual)selected=Profile.All[0];
             string folder=Kit.ProfileFolder(uid);
             sessionName=target??host;
             sessionWindow=new RemoteWindow(sessionName,selected,peerAddress!=null,showStats);
@@ -97,8 +99,11 @@ namespace DeskLink
                     if(!paired){await DisconnectSession();return;}
                 }
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
+                if(selected.Virtual && !await CanStream(exe,host,folder,"Virtual Display"))
+                    throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或在串流设置里选普通桌面。");
+                if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
                 playback=new Playback {Host=host,Executable=exe,Folder=folder,Tunnel=peerAddress!=null,Profile=selected,
-                    ProfilePreference=preference,Sound=playSound,Mbps=selected.Rate(preference),
+                    ProfilePreference=preference,Sound=playSound,Mbps=selected.Rate(preference!=null && LocalSecrets.Get(preference)==null?null:preference),
                     Compatible=LocalSecrets.Get("software-decode")=="on"};
                 LaunchPlayback();
                 if(PeerSupportsLock)SendLockPreference();
@@ -137,6 +142,11 @@ namespace DeskLink
                 bool exited=starting.HasExited;
                 if(!exited)sessionWindow.CheckVideo(client);
                 if(sessionWindow.Streaming){
+                    if(assisting){
+                        assistTimer.Stop();RememberAssist();
+                        assistStatus.Text="临时协助中。关闭远程画面或点击「结束协助」可断开。";
+                        UpdateAssist();
+                    }
                     sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
                 } else if(exited || DateTime.UtcNow>deadline) {
                     await DisconnectSession();
@@ -160,6 +170,7 @@ namespace DeskLink
         }
         async Task Account()
         {
+            if(assisting)throw new InvalidOperationException("请先结束临时协助。");
             if (user != null)
             {
                 using(var dialog=DeskDialogs.Account(user,deviceRows,LocalId()))

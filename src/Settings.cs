@@ -125,12 +125,16 @@ namespace DeskLink
                 if(PreviewAccessChange!=null){await PreviewAccessChange(!access.IsOn);ShowAccessPreview(!access.IsOn);return;}
                 await SetAutoReceive(!access.IsOn);
             });
-            SettingsGroup(access,Entry("录入配对码","通过地址首次连接时，输入控制电脑显示的四位配对码。","\uE72E",Theme.Accent,EnterPin),
+            var share=new AccessRow("共享壁纸缩略图","\uE91B"){IsOn=LocalSecrets.Get("share-cover")!="off",Description="同账号成功连接后分享系统壁纸缩略图，不包含窗口。关闭后停止发送。"};
+            share.Click+=async(s,e)=>await Busy(()=>{
+                LocalSecrets.Save("share-cover",share.IsOn?"off":"on");share.IsOn=!share.IsOn;
+                return Task.FromResult(0);
+            });
+            SettingsGroup(access,share,Entry("录入配对码","通过地址首次连接时，输入控制电脑显示的四位配对码。","\uE72E",Theme.Accent,EnterPin),
                 Entry("绑定现有接入配置","已安装并设置 Apollo 的电脑可在这里登录本机组件。","\uE713",Theme.Quiet,ExistingHost));
             local.Controls.Add(Caption("设备管理",9,true));
             SettingsGroup(Entry("更新设备信息","修改设备名称和直接连接地址。","\uE70F",Color.FromArgb(49,121,152),Bind),
                 Entry("从账号移除此电脑","从同账号的设备列表中移除。","\uE74D",Color.FromArgb(152,71,105),RemoveThisComputer));
-            local.Controls.Add(Caption("连接诊断",9,true));
             var stats=new AccessRow("性能统计","\uE9D9") {
                 Description="下一次连接时默认展开画面角落的帧率统计。",IsOn=showStats};
             stats.Click+=async(s,e)=>await Busy(()=>{
@@ -138,7 +142,20 @@ namespace DeskLink
                 showStats=!showStats;stats.IsOn=showStats;
                 return Task.FromResult(0);
             });
-            SettingsGroup(stats);
+            var audio=new AccessRow("播放远程声音","\uE767"){IsOn=playSound,Description="连接后播放对方电脑的声音。"};
+            audio.Click+=async(s,e)=>await Busy(()=>{
+                LocalSecrets.Save("stream-sound",playSound?"off":"on");
+                audio.IsOn=playSound=!playSound;
+                return Task.FromResult(0);
+            });
+            var decoder=new AccessRow("兼容解码","\uE7F4"){IsOn=LocalSecrets.Get("software-decode")=="on",Description="画面卡住时尝试 H.264 软件解码，会增加本机 CPU 占用。"};
+            decoder.Click+=async(s,e)=>await Busy(()=>{
+                LocalSecrets.Save("software-decode",decoder.IsOn?"off":"on");
+                decoder.IsOn=!decoder.IsOn;
+                return Task.FromResult(0);
+            });
+            RefreshStreamOptions=()=>{audio.IsOn=playSound;decoder.IsOn=LocalSecrets.Get("software-decode")=="on";};
+            streamPage.Controls.Add(OptionsCard(stats,audio,decoder));
             RefreshAccessSurface();
         }
         async Task ReadStartupSetting()
@@ -163,11 +180,16 @@ namespace DeskLink
         }
         void SettingsGroup(params SettingsRow[] rows)
         {
+            local.Controls.Add(OptionsCard(rows));
+        }
+        Action RefreshStreamOptions;
+        static DeskCard OptionsCard(params SettingsRow[] rows)
+        {
             var card=new DeskCard {Width=667,Height=rows.Length*73+17,Margin=new Padding(0,0,0,8)};
             for(int i=0;i<rows.Length;i++){
                 rows[i].Location=new Point(10,6+i*73);rows[i].Separator=i+1<rows.Length;card.Controls.Add(rows[i]);
             }
-            local.Controls.Add(card);
+            return card;
         }
         internal void ShowAccessPreview(bool on){previewAccess=on;deviceCaption.Text="工作电脑";RefreshAccessSurface();}
         void RefreshAccessSurface()
@@ -188,6 +210,7 @@ namespace DeskLink
                 if(enable) {
                     if(user!=null){
                         await Task.Run(()=>HostLifetime.Prepare());
+                        if(LocalSecrets.Get("assist-cleanup")!=null){await RevokeInvites();LocalSecrets.Clear("assist-cleanup");}
                         await StartPeer(true);
                     }
                     LocalSecrets.Save("receive","on");

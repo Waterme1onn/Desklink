@@ -122,11 +122,21 @@ namespace DeskLink
                 return self;
             } catch {self.Dispose();throw;}
         }
-        public async Task Complete(string pin,string requestId,CancellationToken ct)
+        internal async Task RevokeTemporary(CancellationToken ct)
+        {
+            var list=await Request("api/clients/list",null,ct).ConfigureAwait(false);
+            if(!list.status)throw new InvalidOperationException("无法确认临时配对列表。");
+            foreach(var item in list.named_certs??new ClientInfo[0]){
+                if(!Regex.IsMatch(item.name??"","^Desklink Temporary [0-9a-f]{32}$"))continue;
+                if(!(await Request("api/clients/unpair",new {uuid=item.uuid},ct).ConfigureAwait(false)).status)
+                    throw new InvalidOperationException("临时配对清理失败，请检查此电脑的接入状态。");
+            }
+        }
+        public async Task Complete(string pin,string requestId,CancellationToken ct,bool temporary=false)
         {
             if(!Regex.IsMatch(pin??"","^[0-9]{4}$") || !Regex.IsMatch(requestId??"","^[0-9a-f]{32}$"))
                 throw new ArgumentException("配对请求格式错误。");
-            string label="Dove Desk "+requestId;
+            string label=(temporary?"Desklink Temporary ":"Dove Desk ")+requestId;
             var initial=await Request("api/clients/list",null,ct).ConfigureAwait(false);
             var existing=(initial.named_certs??new ClientInfo[0]).Select(c=>c.uuid).ToArray();
             for(int i=0;i<55;i++) {

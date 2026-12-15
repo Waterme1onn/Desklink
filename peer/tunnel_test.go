@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -156,6 +157,11 @@ func TestDirectTunnel(t *testing.T) {
 	receiver.control <- message{Kind: "pair-result", Detail: "ok"}
 	if m := next(offers, "pair-result"); m.Detail != "ok" {
 		t.Fatal("pair acknowledgement missing")
+	}
+	thumbnail := strings.Repeat("A", 40960)
+	receiver.control <- message{Kind: "wallpaper", Detail: thumbnail}
+	if m := next(offers, "wallpaper"); m.Detail != thumbnail || m.Session != sid {
+		t.Fatal("wallpaper transfer failed")
 	}
 	for _, value := range []string{"on", "off"} {
 		controller.control <- message{Kind: "lock-after", Detail: value}

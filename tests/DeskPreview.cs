@@ -90,6 +90,10 @@ internal static class DeskPreview
                 if(GetForegroundWindow()!=preview.Handle){Environment.ExitCode=2;return;}
                 SendMessage(bar.Handle,0x312,(IntPtr)Keys.F11,IntPtr.Zero);
                 if(preview.Bounds!=Screen.FromHandle(preview.Handle).Bounds)Environment.ExitCode=3;
+                SendMessage(bar.Handle,0x312,(IntPtr)Keys.H,IntPtr.Zero);
+                if(window.OverlayEnabled || !bar.Reopen.Visible)Environment.ExitCode=6;
+                SendMessage(bar.Handle,0x312,(IntPtr)Keys.H,IntPtr.Zero);
+                if(!window.OverlayEnabled || !bar.Toggle.Visible)Environment.ExitCode=7;
                 SendMessage(bar.Handle,0x312,(IntPtr)Keys.Escape,IntPtr.Zero);
                 if(!window.Streaming || original!=preview.Bounds)Environment.ExitCode=4;
                 return;
@@ -113,13 +117,22 @@ internal static class DeskPreview
         }
         if(args.Length==2 && args[0]=="--sdl-check"){CheckSdl(args[1]);return;}
         Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Length==2 && args[0]=="--cards"){
+            using(var demo=new Desk()){
+                demo.PreviewAccessChange=(on)=>Task.FromResult(0);
+                demo.ShowAccessPreview(true);
+                demo.Show();
+                demo.PreviewCards(args[1]);
+            }
+            return;
+        }
         if(args.Length==2 && args[0]=="--session-check"){CheckSession(args[1]);return;}
         using(var bell=new EventWaitHandle(false,EventResetMode.AutoReset))
         using(var desk=new Desk()){
             desk.Text="Desklink · 界面验证";
             desk.PreviewAccessChange=(on)=>Task.FromResult(0);
             desk.ShowAccessPreview(true);
-            desk.Page(args.Length>0 && args[0]=="--home"?0:2).GetAwaiter().GetResult();
+            desk.Page(args.Length>0 && args[0]=="--home"?0:3).GetAwaiter().GetResult();
             if(args.Length>0 && args[0]=="--session"){
                 desk.Shown+=(s,e)=>{
                     var preview=new Form {Width=900,Height=520,StartPosition=FormStartPosition.CenterParent,
@@ -134,6 +147,44 @@ internal static class DeskPreview
             }
             if(Array.IndexOf(args,"--tray")>=0)desk.Background(false,bell,false);
             Application.Run(desk);
+        }
+    }
+}
+
+namespace DeskLink
+{
+    internal sealed partial class Desk
+    {
+        internal void PreviewCards(string folder)
+        {
+            localWallpaper="";
+            assistID="123456789012";
+            startupView=new AccountSnapshot {account=new DoveUser{uid=99999,username="Demo"}};
+            user=startupView.account;
+            signalUp=true;online.Add("demo-one");
+            deviceVersions["demo-one"]="0.3.3";
+            ShowDevices(new[]{new Device{id="demo-one",name="STUDIO-PC"},new Device{id="demo-two",name="WORKSTATION"},new Device{id="demo-three",name="OFFICE"}},"demo-two");
+            Action<Form,string> shot=(form,file)=>{
+                form.Refresh();
+                using(var bmp=new Bitmap(form.Width,form.Height)){
+                    form.DrawToBitmap(bmp,form.ClientRectangle);
+                    bmp.Save(Path.Combine(folder,file+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+            };
+            foreach(int i in new[]{0,2,3}){
+                Page(i).GetAwaiter().GetResult();
+                Application.DoEvents();
+                shot(this,"page"+i);
+            }
+            using(var timer=new System.Windows.Forms.Timer {Interval=300}){
+                timer.Tick+=(s,e)=>{
+                    timer.Stop();
+                    foreach(Form f in OwnedForms)if(f is DeskDialog){shot(f,"guide");f.Close();}
+                    if(ActiveForm is DeskDialog)ActiveForm.Close();
+                };
+                timer.Start();
+                ShowHelp().GetAwaiter().GetResult();
+            }
         }
     }
 }

@@ -23,10 +23,11 @@ namespace DeskLink
         int? incomingFps,incomingKbps;
         bool peerReady, peerVideo, ending;
 
-        bool HasSession {get{return pending || hostBusy || ending || sessionWindow!=null || hostClients.Length>0;}}
+        bool HasSession {get{return assisting || pending || hostBusy || ending || sessionWindow!=null || hostClients.Length>0;}}
         string SessionTitle {
             get {
                 if(ending)return "正在断开…";
+                if(assisting && !hostBusy && sessionWindow==null)return assistHosting?"等待临时协助":"正在请求临时协助";
                 if(peerVideo || hostClients.Length>0)return hostStateUnknown && !hostBusy?"正在确认被控状态":"此电脑正被控制";
                 if(hostBusy)return peerReady?"直连已建立，等待画面":"有设备正在连接此电脑";
                 if(sessionWindow!=null && sessionWindow.Streaming)return "正在控制远程电脑";
@@ -116,6 +117,7 @@ namespace DeskLink
             sessionTitle.Text=SessionTitle;sessionDetail.Text=SessionDetail;
             sessionStop.Visible=HasSession;sessionStop.Enabled=!ending;
             sessionStop.Text=hostBusy || hostClients.Length>0?"结束被控":pending && sessionWindow==null?"取消连接":"断开控制";
+            if(assisting && !hostBusy && sessionWindow==null)sessionStop.Text="取消协助";
             UpdateFooter();
             if(sessionWindow!=null)sessionWindow.UpdateMetrics(latency,incomingFps,incomingKbps);
             RefreshTray();
