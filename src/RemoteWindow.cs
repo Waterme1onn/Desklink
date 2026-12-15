@@ -23,7 +23,7 @@ namespace DeskLink
         bool overlayEnabled=true;
         internal event Action Disconnect;
         internal event Action OverlayVisibilityChanged;
-        internal event Action SettingsRequested;
+        internal event Action SettingsRequested,FilesRequested;
 
         internal RemoteWindow(string target,Profile profile,bool tunnel,bool stats)
         {
@@ -40,6 +40,7 @@ namespace DeskLink
             overlay.Toggle.Click+=(s,e)=>{overlay.Expanded=!overlay.Expanded;RefreshOverlay();MoveOverlay();};
             overlay.HideButton.Click+=(s,e)=>SetOverlayEnabled(false);
             overlay.Reopen.Click+=(s,e)=>SetOverlayEnabled(true);
+            overlay.Files.Click+=(s,e)=>{if(FilesRequested!=null)FilesRequested();};
             overlay.Settings.Click+=(s,e)=>{if(SettingsRequested!=null)SettingsRequested();};
             overlay.Dragged+=OverlayDragged;
             overlay.Full.Click+=(s,e)=>ToggleFullscreen();
@@ -85,7 +86,7 @@ namespace DeskLink
                 (videoKbps.HasValue?" · "+(videoKbps.Value/1000.0).ToString("0.0")+" Mbps":"");
             overlay.SetText(route,detail);
         }
-        internal void CheckVideo(Process process)
+        internal void CheckVideo(Process process,bool hidePrompts=true)
         {
             if(Streaming)return;
             IntPtr stream=IntPtr.Zero;
@@ -93,7 +94,7 @@ namespace DeskLink
                 uint pid;
                 GetWindowThreadProcessId(window,out pid);
                 if(pid!=process.Id || !IsWindowVisible(window))return true;
-                if(HideEngineWindow(window))return true;
+                if(hidePrompts && HideEngineWindow(window))return true;
                 var type=new StringBuilder(64);
                 GetClassName(window,type,type.Capacity);
                 if(!type.ToString().StartsWith("SDL",StringComparison.Ordinal))return true;
@@ -206,6 +207,26 @@ namespace DeskLink
                 const uint shown=0x8002;
                 hook=SetWinEventHook(shown,shown,IntPtr.Zero,callback,(uint)process.Id,0,0);
             }
+            internal static bool ShowPrompt(Process process,bool show){
+                bool found=false;
+                EnumWindows((window,data)=>{
+                    uint pid;
+                    GetWindowThreadProcessId(window,out pid);
+                    if(pid!=process.Id)return true;
+                    var type=new StringBuilder(64);
+                    GetClassName(window,type,type.Capacity);
+                    if(!type.ToString().StartsWith("Qt",StringComparison.Ordinal))return true;
+                    Rect rect;
+                    if(!GetClientRect(window,out rect) || rect.Right<200 || rect.Bottom<100)return true;
+                    var title=new StringBuilder(256);
+                    if(GetWindowText(window,title,title.Capacity)==0)return true;
+                    ShowWindowAsync(window,show?5:0);
+                    if(show)SetForegroundWindow(window);
+                    found=true;
+                    return !show;
+                },IntPtr.Zero);
+                return found;
+            }
             public void Dispose(){if(hook!=IntPtr.Zero)UnhookWinEvent(hook);}
         }
         static bool HideEngineWindow(IntPtr window)
@@ -250,7 +271,7 @@ namespace DeskLink
         internal readonly Button Full=new OverlayButton();
         internal readonly Button Reopen=new OverlayButton();
         internal event Action<Keys> Shortcut;
-        internal readonly Button Toggle=new OverlayButton(), Settings=new OverlayButton(), HideButton=new OverlayButton();
+        internal readonly Button Files=new OverlayButton(), Toggle=new OverlayButton(), Settings=new OverlayButton(), HideButton=new OverlayButton();
         internal event Action<Point> Dragged;
         internal event Action DragFinished;
         Control dragSurface;
@@ -272,13 +293,14 @@ namespace DeskLink
             Setup(Full,"\uE740","全屏 (F11)");
             Full.Font=new Font("Segoe MDL2 Assets",10);
             Controls.Add(Full);
+            Setup(Files,"⇄","双向文件拖放");
             Setup(Settings,"⚙","会话设置");
             Setup(HideButton,"×","隐藏悬浮条");
             Setup(Reopen,"‹","显示悬浮条 (Ctrl + Alt + H)");
             Reopen.Font=new Font("Segoe UI",16,FontStyle.Bold);
             Reopen.Visible=false;
             Controls.Add(Reopen);
-            Controls.AddRange(new Control[]{link,metrics,Toggle,Settings,HideButton});
+            Controls.AddRange(new Control[]{link,metrics,Toggle,Files,Settings,HideButton});
             foreach(var surface in new Control[]{this,link,metrics}){
                 surface.Cursor=Cursors.SizeAll;
                 surface.MouseDown+=(s,e)=>{
@@ -322,11 +344,12 @@ namespace DeskLink
             link.Text=route;metrics.Text=detail;metrics.Visible=Expanded;
             int width=Math.Max(84,TextRenderer.MeasureText(route,Font).Width+8);
             var size=TextRenderer.MeasureText(detail,Font);
-            ClientSize=new Size(Math.Max(width+118,Expanded?size.Width+24:0),Expanded?size.Height+40:32);
-            link.SetBounds(10,3,Width-118,25);
+            ClientSize=new Size(Math.Max(width+143,Expanded?size.Width+24:0),Expanded?size.Height+40:32);
+            link.SetBounds(10,3,Width-143,25);
             metrics.SetBounds(10,30,Width-18,size.Height+4);
-            Full.SetBounds(Width-105,3,25,25);
-            Toggle.SetBounds(Width-80,3,25,25);
+            Full.SetBounds(Width-130,3,25,25);
+            Files.SetBounds(Width-80,3,25,25);
+            Toggle.SetBounds(Width-105,3,25,25);
             Settings.SetBounds(Width-55,3,25,25);
             HideButton.SetBounds(Width-30,3,25,25);
         }

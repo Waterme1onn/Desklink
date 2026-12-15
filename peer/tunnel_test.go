@@ -158,7 +158,15 @@ func TestDirectTunnel(t *testing.T) {
 	if m := next(offers, "pair-result"); m.Detail != "ok" {
 		t.Fatal("pair acknowledgement missing")
 	}
-	thumbnail := strings.Repeat("A", 40960)
+	controller.exchange <- "test"
+	if m := next(answers, "exchange"); m.Detail != "test" || m.Session != sid {
+		t.Fatal("file channel")
+	}
+	receiver.exchange <- "reply"
+	if m := next(offers, "exchange"); m.Detail != "reply" {
+		t.Fatal("reverse file channel")
+	}
+	thumbnail := "HD:" + strings.Repeat("A", 160001)
 	receiver.control <- message{Kind: "hardware", Detail: "Y3B1CmdwdQoxNgp3aW4="}
 	if m := next(offers, "hardware"); m.Detail != "Y3B1CmdwdQoxNgp3aW4=" || m.Session != sid {
 		t.Fatal("missing device details")

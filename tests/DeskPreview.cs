@@ -22,6 +22,7 @@ internal static class DeskPreview
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h,int index);
+    internal static void WaitPaint(){Pump(300);}
     static void Pump(int ms){
         var timer=Stopwatch.StartNew();
         do {Application.DoEvents();Thread.Sleep(10);}while(timer.ElapsedMilliseconds<ms);
@@ -101,9 +102,97 @@ internal static class DeskPreview
             Environment.ExitCode=5;
         }
     }
+    static void TestCopies(string root,string folder,Point icon,Point blank){
+        const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var type=typeof(ExchangePanel);
+        var forward=new System.Collections.Generic.Queue<string>();
+        var reverse=new System.Collections.Generic.Queue<string>();
+        using(var controller=new ExchangePanel(new IntPtr(1),"1920x1080",forward.Enqueue))
+        using(var host=new ExchangePanel(IntPtr.Zero,"",reverse.Enqueue)){
+            foreach(var endpoint in new[]{controller,host}){type.GetField("enabled",flags).SetValue(endpoint,true);type.GetField("remoteEnabled",flags).SetValue(endpoint,true);}
+            var bytes=new byte[501001];new Random(100).NextBytes(bytes);
+            string file=Path.Combine(root,"sample.bin"),copied=Path.Combine(folder,"sample.bin");
+            File.WriteAllBytes(file,bytes);
+            var monitor=Screen.PrimaryScreen.Bounds;
+            if(!monitor.Contains(icon) || !monitor.Contains(blank))throw new InvalidOperationException();
+            var pos=ExplorerDrop.Map(monitor,icon);
+            Action pump=()=>{
+                for(int i=0;i<400;i++){
+                    Pump(10);
+                    while(forward.Count>0)type.GetMethod("Receive",flags).Invoke(host,new object[]{forward.Dequeue()});
+                    while(reverse.Count>0)type.GetMethod("Receive",flags).Invoke(controller,new object[]{reverse.Dequeue()});
+                    var job=type.GetField("job",flags);
+                    if(job.GetValue(host)==null && job.GetValue(controller)==null && forward.Count+reverse.Count==0)return;
+                }
+                throw new TimeoutException();
+            };
+            var returned=Path.Combine(root,"TestFolder (2)");
+            try{
+                type.GetMethod("Pack",flags).Invoke(controller,new object[]{Guid.NewGuid().ToString("N"),new[]{file},"f",pos});
+                pump();
+                if(!System.Linq.Enumerable.SequenceEqual(bytes,File.ReadAllBytes(copied)))throw new InvalidDataException();
+                Pump(300);
+                type.GetMethod("RequestRemote",flags).Invoke(controller,new object[]{pos,root});
+                pump();
+                if(!System.Linq.Enumerable.SequenceEqual(bytes,File.ReadAllBytes(Path.Combine(returned,"sample.bin"))))throw new InvalidDataException();
+            }finally{
+                File.Delete(file);File.Delete(copied);File.Delete(Path.Combine(returned,"sample.bin"));
+                if(Directory.Exists(returned))Directory.Delete(returned);
+            }
+        }
+    }
     [STAThread] static void Main(string[] args)
     {
+        if(args.Length==2 && args[0]=="--exchange"){Environment.ExitCode=Exchange.Run(args[1]);return;}
         Application.EnableVisualStyles();
+        if(args.Length==1 && args[0]=="--folder-test"){
+            var root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Desklink-"+Guid.NewGuid().ToString("N")));
+            dynamic view=null;
+            try{
+                string item=Directory.CreateDirectory(Path.Combine(root.FullName,"TestFolder")).FullName;
+                dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+                shell.Open(root.FullName);
+                for(int i=0;i<40 && view==null;i++){
+                    Pump(150);
+                    foreach(dynamic window in shell.Windows()){
+                        try{if((string)window.Document.Folder.Self.Path==root.FullName)view=window;}catch(Exception){}
+                    }
+                }
+                if(view==null){Environment.ExitCode=11;return;}
+                Pump(500);
+                IntPtr hwnd=new IntPtr((long)view.HWND);
+                var top=System.Windows.Automation.AutomationElement.FromHandle(hwnd);
+                var node=top.FindFirst(System.Windows.Automation.TreeScope.Descendants,
+                    new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty,"TestFolder"));
+                if(node==null){Environment.ExitCode=12;return;}
+                var point=node.GetClickablePoint();
+                var hit=new Point((int)point.X,(int)point.Y);
+                if(ExplorerDrop.Resolve(hit,true)[0]!=item || ExplorerDrop.Resolve(hit,false)[0]!=item)Environment.ExitCode=13;
+                var r=Area(hwnd);
+                var pt=new Point(r.Right-80,r.Bottom-90);
+                if(ExplorerDrop.Resolve(pt,false)[0]!=root.FullName)Environment.ExitCode=14;
+                TestCopies(root.FullName,item,hit,pt);
+            }catch(Exception e){File.WriteAllText(Path.Combine(Application.StartupPath,"folder-check.log"),e.GetType().Name+" "+e.StackTrace);Environment.ExitCode=15;}
+            finally{
+                if(view!=null && (string)view.Document.Folder.Self.Path==root.FullName)view.Quit();
+                Pump(150);
+                var test=Path.Combine(root.FullName,"TestFolder");
+                if(Directory.Exists(test))Directory.Delete(test);
+                root.Delete();
+            }
+            return;
+        }
+        if(args.Length==1 && args[0]=="--channel"){
+            using(var form=new Form())
+            using(var channel=new Exchange()){
+                form.Show();
+                int result=99;
+                channel.Start(form,form.Handle,"1920x1080",line=>result=line==null?9:0);
+                for(int i=0;i<100 && result==99;i++)Pump(100);
+                Environment.ExitCode=result;
+            }
+            return;
+        }
         if(args.Length==1 && args[0]=="--sdl-child"){
             if(SDL_Init(32)!=0)return;
             var h=SDL_CreateWindow("Preview - Moonlight",100,100,900,520,0x24);
@@ -196,10 +285,18 @@ namespace DeskLink
                     bmp.Save(Path.Combine(folder,file+".png"),System.Drawing.Imaging.ImageFormat.Png);
                 }
             };
-            foreach(int i in new[]{0,2,3}){
+            pending=true;sessionName="STUDIO-PC";RefreshSession();
+              foreach(int i in new[]{0,2,3}){
                 Page(i).GetAwaiter().GetResult();
                 Application.DoEvents();
                 shot(this,"page"+i);
+                  if(i==0){
+                      BringToFront();DeskPreview.WaitPaint();
+                      using(var image=new Bitmap(ClientSize.Width,ClientSize.Height)){
+                          using(var g=Graphics.FromImage(image))g.CopyFromScreen(PointToScreen(Point.Empty),Point.Empty,ClientSize);
+                          image.Save(Path.Combine(folder,"visible.png"));
+                      }
+                  }
             }
             using(var dlg=HardwareDialog(new Device{name="STUDIO-PC"},"在线","0.3.5",Profile.All[0],
                 new HardwareInfo{Cpu="Intel Core i7-13700H",Gpu="Intel Iris Xe Graphics / NVIDIA GeForce RTX 4060 Laptop GPU",Ram="32 GB",SystemName="Windows 11  ·  26100  ·  64 位"},"示例设备配置")){

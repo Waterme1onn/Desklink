@@ -2,7 +2,7 @@ param([switch]$UiPreview)
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $sources = (Get-ChildItem (Join-Path $PSScriptRoot 'src') -Filter '*.cs').FullName
-$refs = '/r:System.Net.Http.dll','/r:System.Net.Http.WebRequest.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.ServiceProcess.dll','/r:System.Management.dll'
+$refs = '/r:System.Net.Http.dll','/r:System.Net.Http.WebRequest.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.ServiceProcess.dll','/r:System.Management.dll','/r:Microsoft.CSharp.dll',"/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/UIAutomationClient.dll","/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/UIAutomationTypes.dll","/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/WindowsBase.dll"
 $target = "$PSScriptRoot\release\DoveDesk.exe"
 $extra=@()
 if ($UiPreview) {

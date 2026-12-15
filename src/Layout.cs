@@ -66,9 +66,8 @@ namespace DeskLink
                 mark.Disposed+=(s,e)=>bitmap.Dispose();
                 rail.Controls.Add(mark);
             }
-            var main = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty, RowCount=3, ColumnCount=1 };
-            footerRow=new RowStyle(SizeType.Absolute);
-            main.RowStyles.Add(new RowStyle(SizeType.Absolute,53)); main.RowStyles.Add(new RowStyle(SizeType.Percent,100)); main.RowStyles.Add(footerRow);
+            var main = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty, RowCount=2, ColumnCount=1 };
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute,53)); main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             var bar = new Panel { Dock = DockStyle.Fill, Margin=Padding.Empty, Width=778, BackColor = Surface };
             EnableDrag(bar); EnableDrag(rail); EnableDrag(brand);
             var windowActions=new FlowLayoutPanel {Width=115,Height=34,WrapContents=false,Padding=Padding.Empty,Margin=Padding.Empty,BackColor=Surface};
@@ -100,7 +99,7 @@ namespace DeskLink
                 item.Size=new Size(162,38);item.Left=20;item.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;rail.Controls.Add(item);
             }
             rail.Resize += (s,e) => {help.Top=rail.ClientSize.Height-53;update.Top=help.Top-44;};
-            main.Controls.Add(bar,0,0); main.Controls.Add(bodyScroll,0,1); main.Controls.Add(foot,0,2);
+            main.Controls.Add(bar,0,0); main.Controls.Add(bodyScroll,0,1);
             outer.Controls.Add(rail,0,0); outer.Controls.Add(main,1,0); Controls.Add(outer);
             body.Padding = new Padding(32,2,12,12);
             bodyScroll.Mount(body);
@@ -116,6 +115,9 @@ namespace DeskLink
             streamPage.Controls.Add(Caption("串流设置",25,true));
 
             devices.Controls.Add(Caption("我的设备",25,true));
+            bodyScroll.Controls.Add(foot);
+            foot.BringToFront();
+            bodyScroll.SizeChanged+=(s,e)=>LayoutFloatingCard();
             devices.Controls.Add(list);
             refreshLine=Line(Button("刷新列表", RefreshDevices)); devices.Controls.Add(refreshLine);
             BuildSettings();
@@ -127,7 +129,7 @@ namespace DeskLink
         internal Task Page(int page)
         {
             currentPage=page;
-            pageNotice.Text="";
+            pageNotice.Text=status.Text;
             UpdateFooter();
             devices.Visible = page == 0; local.Visible = page == 1; direct.Visible = page == 2;
             streamPage.Visible=page==3;

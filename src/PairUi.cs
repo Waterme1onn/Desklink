@@ -34,15 +34,25 @@ namespace DeskLink
                 try {process.Kill();process.WaitForExit(1000);} catch(InvalidOperationException){}
             }
         }
-        internal static async Task<bool> CanStream(string exe,string ip,string folder,string entry="Desktop")
+        static async Task<string> DesktopList(string exe,string ip,string folder)
         {
             using(var list=QuietMoonlight(exe,"list "+Profile.ValidateHost(ip),folder)) {
                 var names=list.StandardOutput.ReadToEndAsync();
                 var errors=list.StandardError.ReadToEndAsync();
-                if(!await Task.Run(()=>list.WaitForExit(8000))) {await Task.Run(()=>EndQuiet(list));return false;}
+                if(!await Task.Run(()=>list.WaitForExit(8000))){
+                    await Task.Run(()=>EndQuiet(list));
+                    throw new TimeoutException("已直连，但 Apollo 未及时返回桌面列表。请检查对方的接入服务。");
+                }
                 await errors;
-                return list.ExitCode==0 && (await names).IndexOf(entry,StringComparison.OrdinalIgnoreCase)>=0;
+                return list.ExitCode==0?await names:"";
             }
+        }
+        internal static bool HasEntry(string names,string entry){
+            return Array.Exists(names.Split('\n'),name=>String.Equals(name.Trim(),entry,StringComparison.OrdinalIgnoreCase));
+        }
+        internal static async Task<bool> CanStream(string exe,string ip,string folder,string entry="Desktop")
+        {
+            return HasEntry(await DesktopList(exe,ip,folder),entry);
         }
         async Task<bool> PairDirect(string exe,string ip,string folder)
         {
@@ -72,7 +82,7 @@ namespace DeskLink
                 return true;
             }
         }
-        async Task PairIfNeeded(PeerEvent evt)
+        async Task<string> PairIfNeeded(PeerEvent evt)
         {
             string ip=Profile.ValidateHost(evt.address);
             var connection=peer;
@@ -80,9 +90,13 @@ namespace DeskLink
             long uid=assisting?0:user.uid;
             string folder=Kit.ProfileFolder(uid);
             string exe=await Task.Run(()=>Kit.Client(uid));
-            if(peer!=connection || ending || version!=streamAttempt)return;
-            if(!assisting && await CanStream(exe,ip,folder))return;
-            if(peer!=connection || ending || version!=streamAttempt) return;
+            if(peer!=connection || ending || version!=streamAttempt)return null;
+            if(!assisting){
+                if(deviceProfilePreference!=null && LocalSecrets.Get("stream-ok-"+deviceProfilePreference)==DesiredEntry())return null;
+                var names=await DesktopList(exe,ip,folder);
+                if(HasEntry(names,"Desktop") || HasEntry(names,"Virtual Display"))return names;
+            }
+            if(peer!=connection || ending || version!=streamAttempt)return null;
             status.Text="正在自动完成首次配对…";
             string pin=ApolloPairing.RandomPin();
             clientPairSession=evt.session;
@@ -106,7 +120,9 @@ namespace DeskLink
                 await Task.WhenAll(stdout,stderr);
                 if(error!=null)throw error;
             }
-            if(!await CanStream(exe,ip,folder)) throw new InvalidOperationException("配对尚未保存，或主机没有 Desktop 桌面入口。");
+            var entries=await DesktopList(exe,ip,folder);
+            if(!HasEntry(entries,"Desktop") && !HasEntry(entries,"Virtual Display"))throw new InvalidOperationException("配对后未找到桌面入口。");
+            return entries;
         }
         async Task AnswerPair(PeerEvent evt)
         {

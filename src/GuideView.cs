@@ -59,13 +59,13 @@ namespace DeskLink
                 Caption(g,"远控操作速查",0,0,210,30,19,ink,true);
                 Caption(g,"使用快捷键前，先点击远程画面",390,1,330,30,14,muted,false,true);
                 Box(g,Color.FromArgb(29,38,60),0,43,720,49,13);
-                var icons=new[]{"P2P  ·  16 ms","\uE740","≡","⚙","×"};
-                var names=new[]{"拖动文字移位","切换全屏","展开 / 收起统计","会话设置","隐藏悬浮条"};
-                for(int i=0;i<5;i++){
-                    int x=i*144;
+                var icons=new[]{"P2P  ·  16 ms","\uE740","≡","⇄","⚙","×"};
+                var names=new[]{"拖动文字移位","切换全屏","性能统计","文件拖放","会话设置","隐藏悬浮条"};
+                for(int i=0;i<6;i++){
+                    int x=i*120;
                     if(i>0)using(var pen=new Pen(Color.FromArgb(63,76,104)))g.DrawLine(pen,x,56,x,79);
-                    Caption(g,icons[i],x,42,144,49,i==0?15:i==1?19:24,Color.White,false,true,i==1?"Segoe MDL2 Assets":i==3?"Segoe UI Symbol":"Segoe UI");
-                    Caption(g,names[i],x,94,144,34,15,ink,true,true);
+                    Caption(g,icons[i],x,42,120,49,i==0?15:i==1?19:24,Color.White,false,true,i==1?"Segoe MDL2 Assets":i==3?"Segoe UI Symbol":"Segoe UI");
+                    Caption(g,names[i],x,94,120,34,15,ink,true,true);
                 }
                 Box(g,light,0,134,720,43,11);
                 Box(g,blue,15,141,20,29,6);

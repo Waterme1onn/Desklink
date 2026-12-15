@@ -22,7 +22,7 @@ namespace DeskLink
     }
     internal static class Updates
     {
-        public static readonly Version Current = new Version(0,3,5);
+        public static readonly Version Current = new Version(0,3,6);
         static readonly Uri Origin = new Uri("https://dove.best/");
         const long Limit=24*1024*1024;
         static readonly string Cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DoveDesk","updates");

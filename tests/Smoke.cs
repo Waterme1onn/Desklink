@@ -210,9 +210,36 @@ internal static class Smoke
         Check(HardwareInfo.Decode(hardware.Encode()).Gpu==hardware.Gpu && HardwareInfo.Decode("bad")==null,"hardware data round trip");
         using(var testImage=new Bitmap(640,480)){
             using(var g=Graphics.FromImage(testImage))g.Clear(Color.Red);
+            string hd=Wallpaper.PackHD(testImage);
+            using(var thumb=Wallpaper.Decode(hd))Check(thumb.Width==1268 && thumb.Height==338 && thumb.GetPixel(85,33).R>230,"high resolution cover");
             string data=Wallpaper.Pack(testImage);
             using(var thumb=Wallpaper.Decode(data))Check(thumb.Width==240 && thumb.GetPixel(90,15).R>230 && !Wallpaper.Valid("bad"),"fixed thumbnail layout");
         }
+        Check(Desk.HasEntry("Desktop\r\nVirtual Display\r\n","Virtual Display") && !Desk.HasEntry("Desktop 2","Desktop"),"exact launch entries");
+        var dropArea=new Rectangle(-120,35,1400,800);var sample=new Point(190,272);
+        Check(ExplorerDrop.Unmap(dropArea,ExplorerDrop.Map(dropArea,sample))==sample,"drop coordinate round trip");
+        foreach(var bad in new[]{"..","../outside","/root","x:y","folder/CON.txt","folder/a. ","a\\b","a//b"}){
+            bool rejected=false;try{TransferArchive.SafeName(bad);}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"invalid transfer filename");
+        }
+        string copyRoot=Path.Combine(Path.GetTempPath(),"desklink-test-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(copyRoot);
+        try{
+            string original=Path.Combine(copyRoot,"示例");
+            Directory.CreateDirectory(Path.Combine(original,"空目录"));
+            var sampleData=new byte[380123];new Random(1).NextBytes(sampleData);
+            File.WriteAllBytes(Path.Combine(original,"data.bin"),sampleData);
+            using(var archive=new MemoryStream()){
+                TransferArchive.Pack(new[]{original},archive,CancellationToken.None);
+                archive.Position=0;
+                var dest=TransferArchive.Extract(archive,copyRoot,CancellationToken.None).Single();
+                Check(dest.EndsWith(" (2)") && Directory.Exists(Path.Combine(dest,"空目录")) && File.ReadAllBytes(Path.Combine(dest,"data.bin")).SequenceEqual(sampleData),"folder copy collision");
+                archive.Position=0;
+                bool stopped=false;
+                try{TransferArchive.Extract(archive,copyRoot,new CancellationToken(true));}catch(OperationCanceledException){stopped=true;}
+                Check(stopped && Directory.GetDirectories(copyRoot).Length==2,"cancelled transfer cleanup");
+            }
+        }finally{Directory.Delete(copyRoot,true);}
         var published=new Version(0,3,10);
         Check(Desk.DeviceNeedsUpdate("0.3.9",published) && Desk.DeviceNeedsUpdate("0.2.16",published)
             && !Desk.DeviceNeedsUpdate("0.3.10",published) && !Desk.DeviceNeedsUpdate("0.3.11",published)
@@ -313,29 +340,29 @@ internal static class Smoke
             const BindingFlags sessionFields=BindingFlags.NonPublic|BindingFlags.Instance;
             typeof(Desk).GetField("assistID",sessionFields).SetValue(form,"01234567");
             var sessionCard=(System.Windows.Forms.Control)typeof(Desk).GetField("sessionCard",sessionFields).GetValue(form);
-            var footer=(System.Windows.Forms.RowStyle)typeof(Desk).GetField("footerRow",sessionFields).GetValue(form);
+            var footer=sessionCard.Parent;
             form.Page(2).GetAwaiter().GetResult();
             var page=(Control)typeof(Desk).GetField("direct",sessionFields).GetValue(form);
             foreach(var card in page.Controls.OfType<DeskCard>().Take(2))
                 foreach(var button in card.Controls.OfType<Button>())
                     Check(!card.Controls.OfType<Label>().Any(label=>label.Bounds.IntersectsWith(button.Bounds)),"unobstructed "+button.Text);
-            Check(!sessionCard.Visible && footer.Height==0,"empty footer collapsed outside home");
+            Check(!sessionCard.Visible && !footer.Visible,"empty footer collapsed outside home");
             form.Page(0).GetAwaiter().GetResult();
-            Check(sessionCard.Height==49 && footer.Height==66,"idle session card uses one line");
+            Check(sessionCard.Height==49 && footer.Height==49,"idle session card uses one line");
             var notice=(Label)typeof(Desk).GetField("status",sessionFields).GetValue(form);
             notice.Text="上一条提示";
             notice.Text="最新提示";
-            Check(sessionCard.Parent.Controls.Count==2 && footer.Height==88,"only one notice below the card");
+            Check(footer.Region!=null && !footer.Region.IsVisible(2,2) && footer.Region.IsVisible(65,24) && footer.Height==49,"rounded floating footer does not block its corners");
             var timer=(System.Windows.Forms.Timer)typeof(Desk).GetField("noticeTimer",sessionFields).GetValue(form);
             Check(timer.Enabled && timer.Interval==4000,"notice expires after four seconds");
             typeof(System.Windows.Forms.Timer).GetMethod("OnTick",sessionFields).Invoke(timer,new object[]{EventArgs.Empty});
-            Check(!timer.Enabled && notice.Text=="" && footer.Height==66,"expired notice keeps session status");
+            Check(!timer.Enabled && notice.Text=="" && footer.Height==49,"expired notice keeps session status");
             notice.Text="新提示";
             form.Page(1).GetAwaiter().GetResult();
-            Check(footer.Height==0,"settings footer stays hidden when a notice is present");
+            Check(!footer.Visible,"settings footer stays hidden when a notice is present");
             form.Page(0).GetAwaiter().GetResult();
             notice.Text="";
-            Check(footer.Height==66,"empty notice takes no space");
+            Check(footer.Height==49,"empty notice takes no space");
             var onPeer=typeof(Desk).GetMethod("OnPeerEvent",sessionFields);
             notice.Text="对方正在处理另一条连接，或未能建立直连。";
             ((Task)onPeer.Invoke(form,new object[]{new PeerEvent {kind="incoming",session="old"}})).GetAwaiter().GetResult();

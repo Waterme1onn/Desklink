@@ -14,7 +14,7 @@ namespace DeskLink
         DeskCard sessionCard;
         Label pageNotice;
         readonly Timer noticeTimer=new Timer {Interval=4000};
-        RowStyle footerRow;
+        Panel floatingSlot;
         int currentPage;
         ToolStripItem trayStop;
         string sessionName, peerSession;
@@ -31,6 +31,8 @@ namespace DeskLink
                 if(peerVideo || hostClients.Length>0)return hostStateUnknown && !hostBusy?"正在确认被控状态":"此电脑正被控制";
                 if(hostBusy)return peerReady?"直连已建立，等待画面":"有设备正在连接此电脑";
                 if(sessionWindow!=null && sessionWindow.Streaming)return "正在控制远程电脑";
+                if(sessionWindow!=null && playback!=null && playback.Profile.Virtual)return "正在启动虚拟屏";
+                if(peerReady && pending && sessionWindow==null)return "直连已建立，正在确认桌面入口";
                 if(pending || sessionWindow!=null)return peerReady?"直连已建立，正在打开桌面":"正在连接远程电脑";
                 if(hostStateUnknown)return "暂时无法读取本机接入状态";
                 if(restoringView && user==null)return "正在恢复登录…";
@@ -51,8 +53,9 @@ namespace DeskLink
         }
         Control BuildFooter()
         {
-            var foot=new Panel {Dock=DockStyle.Fill,Margin=Padding.Empty,BackColor=Theme.Canvas};
-            var session=new DeskCard {Left=28,Top=3,Height=68,SoftShadow=true};
+            var foot=new Panel {Width=664,Margin=Padding.Empty,BackColor=Theme.Canvas};
+            floatingSlot=foot;
+            var session=new DeskCard {Left=0,Top=0,Height=68,SoftShadow=true};
             sessionCard=session;
             sessionTitle.Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold);
             sessionTitle.ForeColor=Theme.Ink;
@@ -72,13 +75,13 @@ namespace DeskLink
             status.TextChanged+=(s,e)=>{
                 noticeTimer.Stop();
                 if(!String.IsNullOrWhiteSpace(status.Text))noticeTimer.Start();
-                if(currentPage!=0)pageNotice.Text=status.Text;
+                pageNotice.Text=status.Text;
                 UpdateFooter();
             };
             session.Controls.AddRange(new Control[]{sessionDot,sessionTitle,sessionDetail,showOverlay,sessionStop});
             foot.Controls.AddRange(new Control[]{session,status});
             foot.Resize+=(s,e)=>{
-                session.Width=Math.Max(0,Math.Min(675,foot.Width-56));
+                session.Width=Math.Max(0,foot.Width);
                 LayoutSessionCard();
                 status.Width=Math.Max(0,session.Width-58);
             };
@@ -88,14 +91,25 @@ namespace DeskLink
         void UpdateFooter()
         {
             bool home=currentPage==0;
-            bool notice=home && !String.IsNullOrWhiteSpace(status.Text);
-            sessionCard.Visible=home;
+            status.Visible=false;
+            floatingSlot.Visible=home;
             LayoutSessionCard();
-            int top=home?sessionCard.Bottom:0;
-            status.SetBounds(sessionCard.Left+39,top+1,status.Width,21);
-            status.Visible=notice;
-            int height=home?top+14+(notice?22:0):0;
-            if(footerRow.Height!=height)footerRow.Height=height;
+            LayoutFloatingCard();
+        }
+        void LayoutFloatingCard()
+        {
+            if(floatingSlot==null || bodyScroll.Width<90)return;
+            int w=Math.Min(675,bodyScroll.Width-56),h=sessionCard.Height;
+            var bounds=new Rectangle(28,Math.Max(0,bodyScroll.Height-h-11),w,h);
+            if(floatingSlot.Bounds!=bounds || floatingSlot.Region==null){
+                floatingSlot.Bounds=bounds;
+                // Clip the HWND itself so uncovered pixels and clicks belong to the list.
+                using(var path=Theme.Rounded(new Rectangle(5,5,w-11,h-11),18))
+                    floatingSlot.Region=new Region(path);
+            }
+            var pad=body.Padding;
+            int tail=currentPage==0?h+18:12;
+            if(pad.Bottom!=tail)body.Padding=new Padding(pad.Left,pad.Top,pad.Right,tail);
         }
         void LayoutSessionCard()
         {
@@ -114,6 +128,7 @@ namespace DeskLink
         }
         void RefreshSession()
         {
+            BeginExchange();
             sessionTitle.Text=SessionTitle;sessionDetail.Text=SessionDetail;
             sessionStop.Visible=HasSession;sessionStop.Enabled=!ending;
             sessionStop.Text=hostBusy || hostClients.Length>0?"结束被控":pending && sessionWindow==null?"取消连接":"断开控制";
@@ -124,6 +139,7 @@ namespace DeskLink
         }
         void ClearPeerSession(string notice)
         {
+            EndExchange();
             bool outgoing=peerSession!=null && !hostBusy;
             bool shouldLock=hostBusy && peerVideo && lockWhenPeerLeaves;
             if(hostPairing!=null){hostPairing.Cancel();hostPairing=null;}

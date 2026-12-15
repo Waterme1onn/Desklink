@@ -59,7 +59,18 @@ namespace DeskLink
             finally {busy=false;}
         }
         bool ClientOpen { get { return sessionWindow!=null; } }
-        async Task StartClient(string target, string peerAddress=null)
+        string DesiredEntry(){
+            return Profile.Restore(LocalSecrets.Get(deviceProfilePreference),profile).Virtual?"Virtual Display":"Desktop";
+        }
+        void RememberStream(bool success){
+            if(playback==null || playback.ProfilePreference==null || assisting)return;
+            try{
+                string key="stream-ok-"+playback.ProfilePreference;
+                if(success)LocalSecrets.Save(key,playback.Profile.Virtual?"Virtual Display":"Desktop");
+                else LocalSecrets.Clear(key);
+            }catch(Exception e){Debug.WriteLine(e.Message);}
+        }
+        async Task StartClient(string target, string peerAddress=null,string entries=null)
         {
             int attempt=streamAttempt;
             var activePeer=peer;
@@ -92,20 +103,22 @@ namespace DeskLink
 
             RefreshSession();
             try {
-                if(peerAddress==null && !await CanStream(exe,host,folder)){
+                if(peerAddress==null)entries=await DesktopList(exe,host,folder);
+                if(peerAddress==null && !HasEntry(entries,"Desktop") && !HasEntry(entries,"Virtual Display")){
                     if(IsDisposed || attempt!=streamAttempt)return;
                     bool paired=await PairDirect(exe,host,folder);
                     if(IsDisposed || attempt!=streamAttempt)return;
                     if(!paired){await DisconnectSession();return;}
+                    entries=null;
                 }
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
-                if(selected.Virtual && !await CanStream(exe,host,folder,"Virtual Display"))
+                if(selected.Virtual && entries!=null && !HasEntry(entries,"Virtual Display"))
                     throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或在串流设置里选普通桌面。");
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
                 playback=new Playback {Host=host,Executable=exe,Folder=folder,Tunnel=peerAddress!=null,Profile=selected,
                     ProfilePreference=preference,Sound=playSound,Mbps=selected.Rate(preference!=null && LocalSecrets.Get(preference)==null?null:preference),
                     Compatible=LocalSecrets.Get("software-decode")=="on"};
-                LaunchPlayback();
+                LaunchPlayback();RefreshSession();
                 if(PeerSupportsLock)SendLockPreference();
             } catch {
                 CloseClient();
@@ -123,15 +136,19 @@ namespace DeskLink
             clientWindowFilter=new RemoteWindow.EngineWindowFilter(client);
             client.BeginOutputReadLine();
             client.BeginErrorReadLine();
+            var revealAt=DateTime.UtcNow.AddSeconds(5);
             var deadline=DateTime.UtcNow.AddSeconds(30);
+            bool revealed=false;
+            string failure=playback.Profile.Virtual?"虚拟屏未启动。请检查对方虚拟显示驱动，或切回普通桌面后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
             var starting=client;
             bool sawVideo=false;
             starting.Exited+=(s,e)=>{
                 try {
                     BeginInvoke(new Action(async()=>{
                         if(IsDisposed || client!=starting)return;
+                        if(!sawVideo)RememberStream(false);
                         await DisconnectSession();
-                        if(!IsDisposed && !sawVideo)status.Text="远程桌面未打开。请检查对方的接入状态、桌面入口和网络。";
+                        if(!IsDisposed && !sawVideo && !HasSession)status.Text=failure;
                     }));
                 } catch(InvalidOperationException) {}
             };
@@ -140,17 +157,26 @@ namespace DeskLink
             clientWatcher.Tick+=async(s,e)=>{
                 if(client!=starting || sessionWindow==null)return;
                 bool exited=starting.HasExited;
-                if(!exited)sessionWindow.CheckVideo(client);
+                if(!exited)sessionWindow.CheckVideo(client,!revealed);
                 if(sessionWindow.Streaming){
                     if(assisting){
                         assistTimer.Stop();RememberAssist();
                         assistStatus.Text="临时协助中。关闭远程画面或点击「结束协助」可断开。";
                         UpdateAssist();
                     }
-                    sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
+                    if(revealed)RemoteWindow.EngineWindowFilter.ShowPrompt(starting,false);
+                    RememberStream(true);sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
+                } else if(!exited && !revealed && DateTime.UtcNow>=revealAt){
+                    revealed=true;
+                    clientWindowFilter.Dispose();clientWindowFilter=null;
+                    if(RemoteWindow.EngineWindowFilter.ShowPrompt(starting,true)){
+                        status.Text="请查看串流提示，切换桌面可能需要确认结束上一串流。";
+                        deadline=DateTime.UtcNow.AddSeconds(50);
+                    }
                 } else if(exited || DateTime.UtcNow>deadline) {
+                    RememberStream(false);
                     await DisconnectSession();
-                    if(!IsDisposed)status.Text="远程桌面未打开。请检查对方的接入状态、桌面入口和网络。";
+                    if(!IsDisposed && !HasSession)status.Text=failure;
                 }
             };
             clientWatcher.Start();
@@ -158,6 +184,7 @@ namespace DeskLink
         void CloseClient()
         {
             if(clientWatcher!=null){clientWatcher.Dispose();clientWatcher=null;}
+            EndExchange();
             var window=sessionWindow;sessionWindow=null;
             var process=client;client=null;
             if(process!=null) {
@@ -196,6 +223,7 @@ namespace DeskLink
     {
         [STAThread] static int Main(string[] args)
         {
+            if(args.Length==2 && args[0]=="--exchange")return Exchange.Run(args[1]);
             if(args.Length==4 && args[0]=="--apollo-lifetime")
                 return HostLifetime.Watch(args[1],args[2],args[3]);
             if (args.Length == 1 && (args[0] == "--enable-access" || args[0] == "--disable-access"))

@@ -53,6 +53,7 @@ type connection struct {
 	ctx            context.Context
 	answers        chan string
 	control        chan message
+	exchange       chan string
 	phase          atomic.Uint32
 	done           chan struct{}
 }
@@ -71,7 +72,7 @@ func (p *connection) supersedePending(offer message) bool {
 func start(ctx context.Context, id, own, other, sdp string, out chan<- message,
 	getPeer func() (*webrtc.PeerConnection, error), getAdapter func(netip.Prefix) (adapter, error)) *connection {
 	ctx, cancel := context.WithCancel(ctx)
-	p := &connection{id: id, own: own, other: other, host: sdp != "", started: time.Now(), cancel: cancel, ctx: ctx, answers: make(chan string, 1), control: make(chan message, 2), done: make(chan struct{})}
+	p := &connection{id: id, own: own, other: other, host: sdp != "", started: time.Now(), cancel: cancel, ctx: ctx, answers: make(chan string, 1), exchange: make(chan string, 32), control: make(chan message, 2), done: make(chan struct{})}
 	go func() {
 		var err error
 		defer func() {
@@ -144,10 +145,16 @@ func (p *connection) run(sdp string, out chan<- message,
 	videoStarted := make(chan struct{}, 1)
 	controlReady := make(chan *webrtc.DataChannel, 1)
 	receivedPair := make(chan message, 4)
+	var exchangeInstalled atomic.Bool
 	var controlInstalled atomic.Bool
-	var gotCover,gotHardware atomic.Bool
+	var gotCover, gotHardware atomic.Bool
 	install := func(dc *webrtc.DataChannel) {
+		if dc.Label() == "desklink-exchange-v1" && !exchangeInstalled.Swap(true) {
+			p.installExchange(dc, out)
+			return
+		}
 		if dc.Label() == "dovedesk-pair-v1" && !controlInstalled.Swap(true) {
+			var cover strings.Builder
 			dc.OnOpen(func() { controlReady <- dc })
 			dc.OnMessage(func(m webrtc.DataChannelMessage) {
 				if !m.IsString || !p.ready() {
@@ -155,8 +162,18 @@ func (p *connection) run(sdp string, out chan<- message,
 				}
 				value := string(m.Data)
 				var packet message
-				if !p.host && len(value)>9 && len(value)<=3081 && strings.HasPrefix(value,"hardware:") && gotHardware.CompareAndSwap(false,true) {
-					packet=message{Kind:"hardware",Detail:value[9:]}
+				if !p.host && !gotCover.Load() && len(value) > 3 && len(value) <= 16003 && (strings.HasPrefix(value, "hd+") || strings.HasPrefix(value, "hd!")) {
+					if cover.Len()+len(value)-3 > 800000 {
+						gotCover.Store(true)
+						return
+					}
+					cover.WriteString(value[3:])
+					if value[2] == '!' && gotCover.CompareAndSwap(false, true) {
+						packet = message{Kind: "wallpaper", Detail: cover.String()}
+					}
+				}
+				if !p.host && len(value) > 9 && len(value) <= 3081 && strings.HasPrefix(value, "hardware:") && gotHardware.CompareAndSwap(false, true) {
+					packet = message{Kind: "hardware", Detail: value[9:]}
 				}
 				if !p.host && len(value) == 40966 && strings.HasPrefix(value, "cover:") && gotCover.CompareAndSwap(false, true) {
 					packet = message{Kind: "wallpaper", Detail: value[6:]}
@@ -239,6 +256,11 @@ func (p *connection) run(sdp string, out chan<- message,
 			return e
 		}
 		install(control)
+		exchange, e := pc.CreateDataChannel("desklink-exchange-v1", nil)
+		if e != nil {
+			return e
+		}
+		install(exchange)
 		description, err = pc.CreateOffer(nil)
 	}
 	if err != nil {
@@ -345,10 +367,25 @@ func (p *connection) run(sdp string, out chan<- message,
 		case pairing = <-controlReady:
 			commands = p.control
 		case cmd := <-commands:
-			if p.ready() && p.host && cmd.Kind=="hardware" && len(cmd.Detail)>0 && len(cmd.Detail)<=3072{
-				_ = pairing.SendText("hardware:"+cmd.Detail)
+			if p.ready() && p.host && cmd.Kind == "hardware" && len(cmd.Detail) > 0 && len(cmd.Detail) <= 3072 {
+				_ = pairing.SendText("hardware:" + cmd.Detail)
 			}
-			if p.ready() && p.host && cmd.Kind == "wallpaper" && len(cmd.Detail) == 40960 {
+			if p.ready() && p.host && cmd.Kind == "wallpaper" && strings.HasPrefix(cmd.Detail, "HD:") && len(cmd.Detail) <= 800000 {
+				go func(channel *webrtc.DataChannel, data string) {
+					for len(data) > 16000 {
+						if channel.SendText("hd+"+data[:16000]) != nil {
+							return
+						}
+						data = data[16000:]
+						select {
+						case <-p.ctx.Done():
+							return
+						case <-time.After(35 * time.Millisecond):
+						}
+					}
+					_ = channel.SendText("hd!" + data)
+				}(pairing, cmd.Detail)
+			} else if p.ready() && p.host && cmd.Kind == "wallpaper" && len(cmd.Detail) == 40960 {
 				_ = pairing.SendText("cover:" + cmd.Detail)
 			}
 			if p.ready() && ((!p.host && cmd.Kind == "pair-pin" && pinValid(cmd.Detail)) ||

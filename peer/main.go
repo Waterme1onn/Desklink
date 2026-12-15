@@ -217,6 +217,9 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 				peer = nil
 				emit(m)
 			default:
+				if cfg.Ticket != "" && m.Kind == "exchange" {
+					continue
+				}
 				emit(m)
 			}
 		case cmd := <-commands:
@@ -237,7 +240,15 @@ func signal(ctx context.Context, cfg config, commands <-chan message, signals ch
 				}
 				continue
 			}
-			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after" || cmd.Kind == "wallpaper" || cmd.Kind=="hardware") && peer != nil && peer.id == cmd.Session {
+			if cmd.Kind == "exchange" && peer != nil && peer.id == cmd.Session && peer.ready() && len(cmd.Detail) <= 16384 {
+				select {
+				case peer.exchange <- cmd.Detail:
+				default:
+					emit(message{Kind: "exchange", Session: peer.id, Detail: "reset"})
+				}
+				continue
+			}
+			if (cmd.Kind == "pair-pin" || cmd.Kind == "pair-result" || cmd.Kind == "lock-after" || cmd.Kind == "wallpaper" || cmd.Kind == "hardware") && peer != nil && peer.id == cmd.Session {
 				select {
 				case peer.control <- cmd:
 				default:

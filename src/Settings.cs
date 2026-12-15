@@ -130,7 +130,19 @@ namespace DeskLink
                 LocalSecrets.Save("share-cover",share.IsOn?"off":"on");share.IsOn=!share.IsOn;
                 return Task.FromResult(0);
             });
-            SettingsGroup(access,share,Entry("录入配对码","通过地址首次连接时，输入控制电脑显示的四位配对码。","\uE72E",Theme.Accent,EnterPin),
+            var clipboard=new AccessRow("同步剪贴板","\uE8C8"){IsOn=LocalSecrets.Get("sync-clipboard")=="on",Description="仅限同账号会话。两端开启后同步新复制的文字、截图和文件邀请。"};
+            clipboard.Click+=async(s,e)=>await Busy(()=>{
+                LocalSecrets.Save("sync-clipboard",clipboard.IsOn?"off":"on");clipboard.IsOn=!clipboard.IsOn;
+                if(exchange!=null)exchange.Pass("settings");
+                return Task.FromResult(0);
+            });
+            var files=new AccessRow("文件拖放","\uE8B7"){IsOn=LocalSecrets.Get("file-sharing")=="on",Description="同账号双方开启后，在悬浮条点 ⇄ 可拖入或拖出本地磁盘文件。"};
+            files.Click+=async(s,e)=>await Busy(()=>{
+                LocalSecrets.Save("file-sharing",files.IsOn?"off":"on");files.IsOn=!files.IsOn;
+                if(exchange!=null)exchange.Pass("settings");
+                return Task.FromResult(0);
+            });
+            SettingsGroup(access,share,files,clipboard,Entry("录入配对码","通过地址首次连接时，输入控制电脑显示的四位配对码。","\uE72E",Theme.Accent,EnterPin),
                 Entry("绑定现有接入配置","已安装并设置 Apollo 的电脑可在这里登录本机组件。","\uE713",Theme.Quiet,ExistingHost));
             local.Controls.Add(Caption("设备管理",9,true));
             SettingsGroup(Entry("更新设备信息","修改设备名称和直接连接地址。","\uE70F",Color.FromArgb(49,121,152),Bind),

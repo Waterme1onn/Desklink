@@ -120,9 +120,9 @@ namespace DeskLink
                     string startError=null;
                     try
                     {
-                        await PairIfNeeded(evt);
+                        string entries=await PairIfNeeded(evt);
                         if(generation!=peerGeneration || attempt!=streamAttempt || ending || !pending || IsDisposed)break;
-                        await StartClient(sessionName,evt.address);
+                        await StartClient(sessionName,evt.address,entries);
                         if(attempt==streamAttempt)pending=false;
                     }
                     catch (Exception e) {
@@ -140,6 +140,9 @@ namespace DeskLink
                 case "video-fps":
                     if(peerSession==evt.session){incomingFps=evt.fps;incomingKbps=evt.videoKbps;}
                     break;
+                case "exchange":
+                    if(exchange!=null && !assisting && !ending && peerReady && peerSession==evt.session && evt.detail!=null && evt.detail.StartsWith("x|"))exchange.Pass(evt.detail);
+                    return;
                 case "hardware":
                     if(!assisting && !hostBusy && !ending && peerReady && peerSession==evt.session && deviceProfilePreference!=null &&
                         user!=null && HardwareInfo.Decode(evt.detail)!=null){

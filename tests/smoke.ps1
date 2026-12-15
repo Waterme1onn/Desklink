@@ -4,7 +4,7 @@ $project = Split-Path $PSScriptRoot
 $runDir = Join-Path ([IO.Path]::GetTempPath()) ('dovedesk-smoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $runDir,"$runDir/scripts","$runDir/assets" | Out-Null
 try {
-    $refs = '/r:System.Net.Http.dll','/r:System.Net.Http.WebRequest.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.ServiceProcess.dll','/r:System.Management.dll'
+    $refs = '/r:System.Net.Http.dll','/r:System.Net.Http.WebRequest.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.ServiceProcess.dll','/r:System.Management.dll','/r:Microsoft.CSharp.dll',"/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/UIAutomationClient.dll","/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/UIAutomationTypes.dll","/r:$env:windir/Microsoft.NET/Framework64/v4.0.30319/WPF/WindowsBase.dll"
     $src = (Get-ChildItem "$project/src/*.cs").FullName
     $testFile = (Get-Item (Join-Path $PSScriptRoot 'Smoke.cs')).FullName
     & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /main:Smoke "/win32manifest:$project/app.manifest" "/win32icon:$project/brand/DoveDesk.ico" "/resource:$project/brand/DoveDesk.ico,DoveDesk.ico" "/resource:$project/brand/DoveDesk.png,DoveDesk.png" "/resource:$project/release-notes.txt,DoveDesk.ReleaseNotes" "/resource:$project/release-history.txt,DoveDesk.ReleaseHistory" "/out:$runDir/smoke.exe" @refs @src $testFile
