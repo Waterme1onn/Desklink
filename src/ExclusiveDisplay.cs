@@ -110,17 +110,31 @@ namespace DeskLink
             var current=Read();
             return current==null?null:current.SelectRoutes(p=>!IsApollo(p),false);
         }
+        // Keep the encoder request separate from the virtual desktop. Let the
+        // driver choose a compatible target timing without saving it to Windows.
+        internal ExclusiveDisplay PreserveLayout(ExclusiveDisplay baseline){
+            var primary=baseline.Routes.Select(p=>baseline.Modes[p.SourceMode]).FirstOrDefault(m=>m.X==0 && m.Y==0);
+            var route=Routes.Single();
+            var source=Modes[route.SourceMode];
+            if(primary.Width<=source.Width || primary.Height<=source.Height ||
+                (long)primary.Width*source.Height!=(long)primary.Height*source.Width)return null;
+            source.Width=primary.Width;source.Height=primary.Height;
+            route.SourceMode=0;route.TargetMode=uint.MaxValue;
+            return new ExclusiveDisplay{Routes=new[]{route},Modes=new[]{source}};
+        }
         internal bool Isolate(out bool attempted){
             attempted=false;
             var current=Read();
             if(current==null)return false;
             var only=current.SelectRoutes(IsApollo,true);
             if(only==null || only.Routes.Length!=1 || Routes.Any(p=>SameTarget(p,only.Routes[0])))return false;
-            if(current.Routes.Length==1){attempted=true;return true;}
+            bool isolated=current.Routes.Length==1;
             // Refuse to change an unrelated monitor layout that changed during setup.
-            if(current.Routes.Length!=Routes.Length+1 || Routes.Any(p=>!current.Routes.Any(q=>SameTarget(q,p))))return false;
+            if(!isolated && (current.Routes.Length!=Routes.Length+1 || Routes.Any(p=>!current.Routes.Any(q=>SameTarget(q,p)))))return false;
             attempted=true;
-            return only.Apply() && OnlyApollo();
+            var preferred=only.PreserveLayout(this);
+            if(preferred!=null && preferred.Apply())return OnlyApollo();
+            return (isolated || only.Apply()) && OnlyApollo();
         }
         internal bool Restore(){
             var current=Read();

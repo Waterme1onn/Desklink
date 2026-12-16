@@ -56,22 +56,47 @@ namespace DeskLink
     internal sealed class AccessRow : SettingsRow
     {
         bool on;
+        float position,from;
+        System.Windows.Forms.Timer slide;
+        int began;
+        protected override void Dispose(bool disposing){
+            if(disposing && slide!=null)slide.Dispose();
+            base.Dispose(disposing);
+        }
+        void SetToggle(bool next){
+            if(on==next)return;
+            on=next;
+            if(!Visible || !IsHandleCreated || !DeskDialog.Animations){
+                if(slide!=null)slide.Stop();
+                position=on?1:0;return;
+            }
+            if(slide==null){
+                slide=new System.Windows.Forms.Timer{Interval=15};
+                slide.Tick+=(s,e)=>{
+                    float t=Math.Min(1f,unchecked(Environment.TickCount-began)/135f);
+                    position=from+((on?1:0)-from)*(1-(1-t)*(1-t));
+                    Invalidate(new Rectangle(Width-70,0,70,Height));
+                    if(t>=1)slide.Stop();
+                };
+            }
+            from=position;began=Environment.TickCount;slide.Start();
+        }
         internal AccessRow(string title="自动接入",string glyph="\uE968"):base(title,string.Empty,glyph,Theme.Accent){}
         internal bool IsOn {
             get{return on;}
-            set{on=value;AccessibleDescription=value?"已开启。按空格关闭。":"已关闭。按空格开启。";Invalidate();}
+            set{SetToggle(value);AccessibleDescription=value?"已开启。按空格关闭。":"已关闭。按空格开启。";Invalidate();}
         }
         protected override void DrawAccessory(Graphics g)
         {
             var track=new Rectangle(Width-66,(Height-26)/2,46,26);
-            DrawSwitch(g,track,on);
+            DrawSwitch(g,track,on,position);
         }
-        internal static void DrawSwitch(Graphics g,Rectangle track,bool on)
+        internal static void DrawSwitch(Graphics g,Rectangle track,bool on,float position=-1)
         {
             using(var background=new SolidBrush(on?Theme.Accent:Color.FromArgb(212,215,229)))
             using(var path=Theme.Rounded(track,13))g.FillPath(background,path);
             using(var shadow=new SolidBrush(Color.FromArgb(33,27,32,76))){
-                int x=track.Left+(on?24:3);
+                int x=track.Left+3+(int)Math.Round(21*(position<0?(on?1:0):position));
                 g.FillEllipse(shadow,x,track.Top+5,19,19);g.FillEllipse(Brushes.White,x,track.Top+3,19,19);
             }
         }
@@ -136,13 +161,13 @@ namespace DeskLink
                 if(exchange!=null)exchange.Pass("settings");
                 return Task.FromResult(0);
             });
-            var files=new AccessRow("文件拖放","\uE8B7"){IsOn=LocalSecrets.Get("file-sharing")=="on",Description="同账号双方开启后，在悬浮条点 ⇄ 可拖入或拖出本地磁盘文件。"};
+            var files=new AccessRow("文件传输","\uE8B7"){IsOn=LocalSecrets.Get("file-sharing")=="on",Description="双方开启后可直接拖放文件，或点悬浮条 ⇄ 选择文件。"};
             files.Click+=async(s,e)=>await Busy(()=>{
                 LocalSecrets.Save("file-sharing",files.IsOn?"off":"on");files.IsOn=!files.IsOn;
                 if(exchange!=null)exchange.Pass("settings");
                 return Task.FromResult(0);
             });
-            SettingsGroup(access,share,files,clipboard,Entry("录入配对码","通过地址首次连接时，输入控制电脑显示的四位配对码。","\uE72E",Theme.Accent,EnterPin),
+            SettingsGroup(access,share,files,clipboard,
                 Entry("绑定现有接入配置","已安装并设置 Apollo 的电脑可在这里登录本机组件。","\uE713",Theme.Quiet,ExistingHost));
             local.Controls.Add(Caption("设备管理",9,true));
             SettingsGroup(Entry("更新设备信息","修改设备名称和直接连接地址。","\uE70F",Color.FromArgb(49,121,152),Bind),

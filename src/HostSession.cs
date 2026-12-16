@@ -105,7 +105,7 @@ namespace DeskLink
         async Task EnterPin()
         {
             if(assisting)throw new InvalidOperationException("临时协助期间不能手动配对。");
-            using(var dialog=new DeskDialog("录入配对码","输入控制电脑在 Desklink 里显示的四位配对码。",310,"\uE72E")) {
+            using(var dialog=new DeskDialog("局域网首次配对","输入控制电脑在 Desklink 里显示的四位配对码。",310,"\uE72E")) {
                 var input=new InputWell("四位配对码",165,4);
                 var submit=DeskDialog.Action("确认配对",true);
                 submit.DialogResult=DialogResult.OK;

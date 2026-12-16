@@ -44,7 +44,7 @@ namespace DeskLink
     {
         bool hover, pressed;
         public string Glyph;
-        public bool Navigation, Selected, Primary, Quiet, Dropdown;
+        public bool CenterGroup, Navigation, Selected, Primary, Quiet, Dropdown;
         public DeskButton()
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque,true);
@@ -73,6 +73,18 @@ namespace DeskLink
                 g.FillPath(brush,path);
                 if ((!Navigation && !Primary && !Quiet) || Focused && ShowFocusCues)
                     using (var pen=new Pen(Focused && ShowFocusCues?Theme.Accent:Theme.Border)) g.DrawPath(pen,path);
+            }
+            if(CenterGroup){
+                var flags=TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix;
+                using(var glyphFont=new Font("Segoe MDL2 Assets",12)){
+                    int gap=9;
+                    int a=TextRenderer.MeasureText(g,Glyph,glyphFont,Size.Empty,flags).Width;
+                    int b=Math.Min(Width-a-gap-8,TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width);
+                    int x=(Width-a-b-gap)/2;
+                    TextRenderer.DrawText(g,Glyph,glyphFont,new Rectangle(x,0,a,Height),fg,flags);
+                    TextRenderer.DrawText(g,Text,Font,new Rectangle(x+a+gap,0,b,Height),fg,flags|TextFormatFlags.EndEllipsis);
+                }
+                return;
             }
             bool leftAlign=Navigation||Dropdown;
             int start=Navigation?45:Dropdown?12:5;
@@ -105,19 +117,15 @@ namespace DeskLink
             g.Clear(Parent==null?Theme.Canvas:Parent.BackColor);
             if(Width<68 || Height<26)return;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var outline=Theme.Rounded(new Rectangle(1,1,Width-3,Height-3),17))
-            using(var fill=new SolidBrush(hover?Theme.BlueTint:Color.White))
-            using(var border=new Pen(Focused && ShowFocusCues?Theme.Accent:Theme.Border)) {
-                g.FillPath(fill,outline);g.DrawPath(border,outline);
+            if(hover || Focused && ShowFocusCues){
+                using(var path=Theme.Rounded(new Rectangle(1,1,Width-3,Height-3),12))
+                using(var fill=new SolidBrush(Color.White))g.FillPath(fill,path);
             }
-            var badge=new Rectangle(6,(Height-25)/2,25,25);
-            using(var fill=new SolidBrush(Theme.BlueTint))g.FillEllipse(fill,badge);
-            string initial=String.IsNullOrWhiteSpace(Text)?"·":System.Globalization.StringInfo.GetNextTextElement(Text);
-            TextRenderer.DrawText(g,initial,Font,badge,Theme.AccentDark,
-                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g,Text,Font,new Rectangle(39,0,Width-64,Height),Theme.Ink,
-                TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-            using(var pen=new Pen(Theme.Quiet,1.4f)){
+            ProfileArt.Avatar(g,new Rectangle(7,(Height-30)/2,30,30));
+            using(var name=new Font("Microsoft YaHei UI",9.5f,FontStyle.Bold))
+                TextRenderer.DrawText(g,Text,name,new Rectangle(44,0,Width-67,Height),Theme.Ink,
+                    TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            using(var pen=new Pen(Theme.Quiet,1.5f)){
                 int x=Width-14,y=Height/2;
                 g.DrawLines(pen,new[]{new Point(x-4,y-2),new Point(x,y+2),new Point(x+4,y-2)});
             }

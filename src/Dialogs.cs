@@ -15,6 +15,8 @@ namespace DeskLink
 
         internal DeskDialog(string title,string subtitle,int height,string glyph,int subtitleHeight=38,int width=420)
         {
+            DoubleBuffered=true;
+            if(Animations)Opacity=0;
             Text=title;
             Font=new Font("Microsoft YaHei UI",10);
             FormBorderStyle=FormBorderStyle.None;
@@ -38,14 +40,30 @@ namespace DeskLink
             close.DialogResult=DialogResult.Cancel;
             Controls.Add(close); CancelButton=close;
             int titleTop=String.IsNullOrEmpty(glyph)?29:82;
-            Controls.Add(Copy(title,30,titleTop,width-88,31,18,true));
-            Controls.Add(Copy(subtitle,31,titleTop+39,width-65,subtitleHeight,9.5f,false));
+            Controls.Add(Copy(title,30,titleTop,width-88,31,subtitle==null?15:18,true));
+            if(subtitle!=null)Controls.Add(Copy(subtitle,31,titleTop+39,width-65,subtitleHeight,9.5f,false));
         }
 
+        internal static bool Animations{get{return SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast && !SystemInformation.TerminalServerSession;}}
+        protected override CreateParams CreateParams{
+            get{var p=base.CreateParams;p.ExStyle|=0x02000000;return p;}
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if(IsDisposed || Disposing)return;
             new WindowShadow(this,16).Attach();
+            if(Opacity>=1)return;
+            PerformLayout();Refresh();
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            var fade=new Timer{Interval=15};
+            fade.Tick+=(s,args)=>{
+                double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/130);
+                Opacity=1-Math.Pow(1-t,3);
+                if(t>=1)fade.Dispose();
+            };
+            Disposed+=(s,args)=>fade.Dispose();
+            fade.Start();
         }
         protected override void OnResize(EventArgs e)
         {
@@ -138,62 +156,59 @@ namespace DeskLink
 
     internal static class DeskDialogs
     {
-        internal static DeskDialog Account(DoveUser user,Device[] devices,string localId)
+        internal static DeskDialog Account(DoveUser user,Device[] devices,string localId,Func<string,string> state=null)
         {
-            var dialog=new DeskDialog("账号","dove.best",492,null,width:538);
-            var card=new DeskCard {Location=new Point(29,103),Size=new Size(481,121),BackColor=Theme.BlueTint};
-            string accountInitial=String.IsNullOrWhiteSpace(user.username)?"·":StringInfo.GetNextTextElement(user.username);
-            var initial=new Label {Text=accountInitial,BackColor=Color.White,ForeColor=Theme.AccentDark,
-                TextAlign=ContentAlignment.MiddleCenter,Location=new Point(20,18),Size=new Size(49,49),Font=new Font("Microsoft YaHei UI",16)};
-            using(var shape=Theme.Rounded(new Rectangle(0,0,49,49),24))initial.Region=new Region(shape);
-            var name=DeskDialog.Copy(user.username,84,20,365,36,15,true);
-            name.AutoEllipsis=true;
+            int rowsHeight=Math.Max(1,Math.Min(4,devices.Length))*52;
+            var dialog=new DeskDialog("个人账号",null,329+rowsHeight,null,width:540);
+            var banner=new ProfileBanner {Location=new Point(30,73),Size=new Size(480,124)};
+            var name=DeskDialog.Copy(user.username,105,27,255,36,16,true);
+            name.AutoEllipsis=true;name.UseMnemonic=false;
+            var domain=DeskDialog.Copy("dove.best",372,32,90,24,9,true);
+            domain.ForeColor=Theme.AccentDark;
             DateTimeOffset created;
-            string date=DateTimeOffset.TryParse(user.createdAt,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out created)?
-                created.ToLocalTime().ToString("yyyy 年 M 月 d 日",CultureInfo.InvariantCulture):"暂无记录";
-            var uidLabel=DeskDialog.Copy("UID",85,65,126,18,8.5f,false);
-            var uidValue=DeskDialog.Copy(user.uid.ToString(CultureInfo.InvariantCulture),85,86,126,22,10,true);
-            var dateLabel=DeskDialog.Copy("注册日期",226,65,210,18,8.5f,false);
-            var dateValue=DeskDialog.Copy(date,226,86,210,22,10,true);
-            foreach(var line in new[]{name,uidLabel,uidValue,dateLabel,dateValue})line.BackColor=card.BackColor;
-            card.Controls.AddRange(new Control[]{initial,name,uidLabel,uidValue,dateLabel,dateValue});
-            dialog.Controls.Add(card);
-            var title=DeskDialog.Copy("我的设备",31,239,210,24,11,true);
-            var count=DeskDialog.Copy(devices.Length+" 台",407,239,98,24,9,false);
+            var date=DateTimeOffset.TryParse(user.createdAt,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out created)?
+                created.ToLocalTime().ToString("yyyy.MM.dd"):"暂无记录";
+            var uid=DeskDialog.Copy("UID  "+user.uid,106,73,118,24,9.5f,false);
+            uid.AutoEllipsis=true;uid.Cursor=Cursors.Hand;uid.AccessibleName="复制 UID";
+            uid.Click+=(s,e)=>{
+                try{Clipboard.SetText(user.uid.ToString());uid.Text="已复制 UID";}
+                catch(System.Runtime.InteropServices.ExternalException){uid.Text="剪贴板忙";}
+            };
+            var since=DeskDialog.Copy("注册于  "+date,225,73,203,24,9.5f,false);
+            foreach(var label in new[]{name,domain,uid,since}){
+                label.BackColor=Color.Transparent;banner.Controls.Add(label);
+            }
+            dialog.Controls.Add(banner);
+            var title=DeskDialog.Copy("已绑定设备",31,218,160,28,11,true);
+            var count=DeskDialog.Copy(devices.Length+" 台",400,217,103,25,9,false);
             count.TextAlign=ContentAlignment.MiddleRight;
             dialog.Controls.AddRange(new Control[]{title,count});
-            var listCard=new DeskCard {Location=new Point(29,271),Size=new Size(481,142)};
-            var list=new ScrollViewport {Location=new Point(10,3),Size=new Size(458,131),BackColor=Color.White,
-                AccessibleName="已绑定设备"};
-            var rows=new FlowLayoutPanel {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,
-                FlowDirection=FlowDirection.TopDown,Margin=Padding.Empty};
-            if(devices.Length==0)rows.Controls.Add(DeskDialog.Copy("暂无绑定设备。",0,0,419,42,9,false));
+            var list=new ScrollViewport{Location=new Point(30,248),Size=new Size(500,rowsHeight+2),BackColor=Color.White,AccessibleName="已绑定设备"};
+            var rows=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,FlowDirection=FlowDirection.TopDown,Margin=Padding.Empty};
+            if(devices.Length==0)rows.Controls.Add(DeskDialog.Copy("还没有绑定设备",0,0,450,48,10,false));
             foreach(var device in devices.OrderByDescending(item=>item.id==localId)){
-                var row=new Panel {Size=new Size(429,43),Margin=Padding.Empty,BackColor=Color.White};
-                var mark=new Label {Font=new Font("Segoe MDL2 Assets",11),Text="\uE7F4",ForeColor=Theme.AccentDark,
-                    Location=new Point(9,8),Size=new Size(27,27),TextAlign=ContentAlignment.MiddleCenter,BackColor=Theme.BlueTint};
-                using(var outline=Theme.Rounded(new Rectangle(0,0,27,27),7))mark.Region=new Region(outline);
-                var deviceName=DeskDialog.Copy(device.name??"未命名设备",47,11,312,23,9,false);
-                deviceName.AutoEllipsis=true;
-                row.Controls.AddRange(new Control[]{mark,deviceName});
-                if(device.id==localId){
-                    var local=DeskDialog.Copy("本机",369,10,47,23,8.5f,true);
-                    local.TextAlign=ContentAlignment.MiddleCenter;
-                    local.BackColor=Theme.BlueTint;local.ForeColor=Theme.AccentDark;
-                    using(var outline=Theme.Rounded(new Rectangle(0,0,47,23),11))local.Region=new Region(outline);
-                    row.Controls.Add(local);
-                }
-                row.Controls.Add(new Panel{Location=new Point(8,42),Size=new Size(407,1),BackColor=Theme.Border});
+                bool own=device.id==localId;
+                var row=new Panel{Size=new Size(476,52),Margin=Padding.Empty,BackColor=Color.White};
+                var mark=new Label{Font=new Font("Segoe MDL2 Assets",13),Text="\uE7F4",ForeColor=Theme.AccentDark,
+                    Location=new Point(2,8),Size=new Size(36,36),TextAlign=ContentAlignment.MiddleCenter,BackColor=Theme.BlueTint};
+                using(var outline=Theme.Rounded(new Rectangle(0,0,36,36),10))mark.Region=new Region(outline);
+                var deviceName=DeskDialog.Copy(device.name??"未命名设备",50,8,316,36,10,true);
+                deviceName.AutoEllipsis=true;deviceName.UseMnemonic=false;deviceName.TextAlign=ContentAlignment.MiddleLeft;
+                string label=own?"本机":state==null?"已绑定":state(device.id);
+                var status=DeskDialog.Copy(label,366,8,106,36,9,false);
+                status.TextAlign=ContentAlignment.MiddleRight;
+                status.ForeColor=own?Theme.AccentDark:label=="在线"?Color.FromArgb(10,142,105):Theme.Quiet;
+                row.Controls.AddRange(new Control[]{mark,deviceName,status});
+                if(rows.Controls.Count>0)row.Controls.Add(new Panel{Location=new Point(53,0),Size=new Size(416,1),BackColor=Theme.Canvas});
                 rows.Controls.Add(row);
             }
-            list.Mount(rows);
-            listCard.Controls.Add(list);
-            dialog.Controls.Add(listCard);
+            list.Mount(rows);dialog.Controls.Add(list);
             var signOut=DeskDialog.Action("退出登录",false);
-            signOut.DialogResult=DialogResult.OK;
-            dialog.Actions(signOut,false);
+            signOut.Quiet=true;signOut.Glyph="\uE8AC";signOut.CenterGroup=true;
+            signOut.Location=new Point(20,dialog.ClientSize.Height-64);signOut.DialogResult=DialogResult.OK;
+            var done=DeskDialog.Action("完成",true);done.DialogResult=DialogResult.Cancel;done.Width=94;
+            dialog.Controls.Add(signOut);dialog.Actions(done,false);
             dialog.ActiveControl=list;
-            dialog.AcceptButton=null;
             return dialog;
         }
         internal static DeskDialog Login(Func<string,string,Task> authenticate,bool local=false)

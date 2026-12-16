@@ -179,7 +179,7 @@ namespace DeskLink
                 return;
             }
             var location=overlayEnabled?OverlayLocation(area,overlayPosition):
-                new Point(area.Right+OverlayInset-2,area.Top+area.Height/2);
+                new Point(area.Right+OverlayInset,area.Top+area.Height/2);
             if(overlay.Location!=location)overlay.Location=location;
             if(!overlay.Visible)overlay.Show(new Owner(video));
         }
@@ -206,13 +206,22 @@ namespace DeskLink
         {
             readonly WindowEvent callback;
             readonly IntPtr hook;
+            bool disposed;
             internal EngineWindowFilter(Process process)
             {
+                uint owner=(uint)process.Id;
                 callback=(handle,evt,window,obj,child,thread,time)=>{
-                    if(window!=IntPtr.Zero && obj==0 && child==0)HideEngineWindow(window);
+                    if(disposed || window==IntPtr.Zero || obj!=0 || child!=0 || evt==0x8001)return;
+                    uint pid;
+                    GetWindowThreadProcessId(window,out pid);
+                    if(pid==owner && GetAncestor(window,2)==window)HideEngineWindow(window);
                 };
-                const uint shown=0x8002;
-                hook=SetWinEventHook(shown,shown,IntPtr.Zero,callback,(uint)process.Id,0,0);
+                hook=SetWinEventHook(0x8000,0x8002,IntPtr.Zero,callback,owner,0,0);
+                EnumWindows((window,data)=>{
+                    uint pid;GetWindowThreadProcessId(window,out pid);
+                    if(pid==owner)HideEngineWindow(window);
+                    return true;
+                },IntPtr.Zero);
             }
             internal static bool ShowPrompt(Process process,bool show){
                 bool found=false;
@@ -234,8 +243,9 @@ namespace DeskLink
                 },IntPtr.Zero);
                 return found;
             }
-            public void Dispose(){if(hook!=IntPtr.Zero)UnhookWinEvent(hook);}
+            public void Dispose(){if(!disposed && hook!=IntPtr.Zero)UnhookWinEvent(hook);disposed=true;}
         }
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint flag);
         static bool HideEngineWindow(IntPtr window)
         {
             var type=new StringBuilder(64);
@@ -292,7 +302,7 @@ namespace DeskLink
             StartPosition=FormStartPosition.Manual;
             ShowInTaskbar=false;
             BackColor=Color.FromArgb(18,20,27);
-            Opacity=.85;
+            Opacity=.94;DoubleBuffered=true;
             Font=new Font("Microsoft YaHei UI",9);
             link.TextAlign=metrics.TextAlign=ContentAlignment.MiddleLeft;
             link.ForeColor=Color.White;metrics.ForeColor=Color.FromArgb(215,219,235);
@@ -300,7 +310,7 @@ namespace DeskLink
             Setup(Full,"\uE740","全屏 (F11)");
             Full.Font=new Font("Segoe MDL2 Assets",10);
             Controls.Add(Full);
-            Setup(Files,"⇄","双向文件拖放");
+            Setup(Files,"⇄","发送或接收文件");
             Setup(Settings,"⚙","会话设置");
             Setup(HideButton,"×","隐藏悬浮条");
             Setup(Reopen,"‹","显示悬浮条 (Ctrl + Alt + H)");
@@ -328,12 +338,18 @@ namespace DeskLink
         {
             SuspendLayout();
             foreach(Control c in Controls)c.Visible=c==Reopen?collapsed:!collapsed;
-            BackColor=collapsed?Theme.AccentDark:Color.FromArgb(18,20,27);
+            Opacity=collapsed?.55:.94;
+            BackColor=collapsed?Color.Black:Color.FromArgb(18,20,27);
             if(collapsed){
                 ClientSize=new Size(22,44);
                 Reopen.Bounds=ClientRectangle;
             }
             ResumeLayout();
+        }
+        internal void CancelDrag(){
+            var source=dragSurface;
+            if(source==null)return;
+            FinishDrag();source.Capture=false;
         }
         void FinishDrag()
         {
@@ -351,14 +367,11 @@ namespace DeskLink
             link.Text=route;metrics.Text=detail;metrics.Visible=Expanded;
             int width=Math.Max(84,TextRenderer.MeasureText(route,Font).Width+8);
             var size=TextRenderer.MeasureText(detail,Font);
-            ClientSize=new Size(Math.Max(width+143,Expanded?size.Width+24:0),Expanded?size.Height+40:32);
-            link.SetBounds(10,3,Width-143,25);
-            metrics.SetBounds(10,30,Width-18,size.Height+4);
-            Full.SetBounds(Width-130,3,25,25);
-            Files.SetBounds(Width-80,3,25,25);
-            Toggle.SetBounds(Width-105,3,25,25);
-            Settings.SetBounds(Width-55,3,25,25);
-            HideButton.SetBounds(Width-30,3,25,25);
+            ClientSize=new Size(Math.Max(width+161,Expanded?size.Width+26:0),Expanded?size.Height+51:36);
+            link.SetBounds(10,4,Width-161,28);
+            metrics.SetBounds(10,39,Width-20,size.Height+4);
+            var buttons=new[]{Full,Toggle,Files,Settings,HideButton};
+            for(int i=0;i<buttons.Length;i++)buttons[i].SetBounds(Width-150+i*29,4,28,28);
         }
         protected override CreateParams CreateParams
         {
@@ -376,7 +389,12 @@ namespace DeskLink
             base.OnResize(e);
             if(Width<20 || Height<20)return;
             var old=Region;
-            using(var path=Theme.Rounded(new Rectangle(0,0,Width,Height),8))Region=new Region(path);
+            using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
+                if(Width==22 && Height==44){
+                    path.AddArc(0,0,44,44,90,180);path.CloseFigure();
+                    Region=new Region(path);
+                }else using(var rounded=Theme.Rounded(new Rectangle(0,0,Width,Height),8))Region=new Region(rounded);
+            }
             if(old!=null)old.Dispose();
         }
         sealed class OverlayButton : Button
@@ -392,12 +410,38 @@ namespace DeskLink
             protected override void OnPaint(PaintEventArgs e)
             {
                 e.Graphics.Clear(Parent.BackColor);
-                if(hover) {
+                if(hover && Text!="‹") {
                     using(var shape=Theme.Rounded(new Rectangle(1,1,Width-2,Height-2),5))
                     using(var fill=new SolidBrush(Color.FromArgb(49,53,66)))e.Graphics.FillPath(fill,shape);
                 }
-                TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,Color.White,
-                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+                var g=e.Graphics;
+                g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.TranslateTransform(Width/2f,Height/2f);
+                using(var pen=new Pen(hover || Text=="‹"?Color.White:Color.FromArgb(227,235,255),1.55f)){
+                    pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                    pen.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+                    switch(Text){
+                    case "×":g.DrawLine(pen,-5,-5,5,5);g.DrawLine(pen,5,-5,-5,5);break;
+                    case "‹":g.DrawLines(pen,new[]{new Point(2,-5),new Point(-3,0),new Point(2,5)});break;
+                    case "≡":
+                        for(int i=-1;i<=1;i++)g.DrawLine(pen,5*i,6,5*i,1);
+                        g.DrawLine(pen,0,6,0,-6);g.DrawLine(pen,5,6,5,-3);break;
+                    case "⇄":
+                        for(int i=0;i<2;i++){
+                            g.DrawLines(pen,new[]{new Point(-6,-3),new Point(6,-3),new Point(3,-6)});
+                            g.RotateTransform(180);
+                        }break;
+                    case "⚙":
+                        g.DrawEllipse(pen,-5,-5,10,10);g.DrawEllipse(pen,-1.5f,-1.5f,3,3);
+                        for(int i=0;i<8;i++){g.DrawLine(pen,0,-5,0,-6.6f);g.RotateTransform(45);}break;
+                    default:
+                        for(int i=0;i<4;i++){
+                            g.DrawLines(pen,Text=="\uE73F"?new[]{new Point(-6,-2),new Point(-2,-2),new Point(-2,-6)}:
+                                new[]{new Point(-6,-2),new Point(-6,-6),new Point(-2,-6)});
+                            g.RotateTransform(90);
+                        }break;
+                    }
+                }
             }
         }
     }

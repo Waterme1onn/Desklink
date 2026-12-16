@@ -28,7 +28,7 @@ namespace DeskLink
             var window=sessionWindow;
             window.FilesRequested+=()=>{
                 if(exchange!=null)exchange.Pass("mode");
-                else DeskDialog.Prompt(window.DialogOwner,"文件拖放","同账号两台电脑都需使用 0.3.6 或更高版本，并保持资源管理器运行。","知道了",false);
+                else DeskDialog.Prompt(window.DialogOwner,"文件传输","同账号两台电脑都需使用 0.3.6 或更高版本，并保持资源管理器运行。","知道了",false);
             };
             window.Disconnect+=async()=>{if(sessionWindow==window)await DisconnectSession();};
             window.OverlayVisibilityChanged+=RefreshSession;

@@ -109,7 +109,7 @@ namespace DeskLink
             row("\uE964","内存",info==null?null:info.Ram,43);
             row("\uE8A7","操作系统",info==null?null:info.SystemName,43);
             row("\uE774","绑定地址",String.IsNullOrWhiteSpace(device.address)?"未填写":device.address,43);
-            row("\uE9E9","串流画质",(mode.Virtual?"虚拟屏  ·  ":"")+(mode.Follow?"跟随主控":mode.Resolution.Replace("x","×"))+"  ·  "+mode.Fps+" FPS",44);
+            row("\uE9E9","串流画质",(mode.Hidden?"虚拟屏  ·  ":"")+(mode.Follow?"跟随主控":mode.Resolution.Replace("x","×"))+"  ·  "+mode.Fps+" FPS",44);
             dlg.Controls.Add(DeskDialog.Copy(stamp,32,467,522,45,9,false));
             var done=DeskDialog.Action("完成",true);done.DialogResult=DialogResult.OK;dlg.Actions(done,false);
             return dlg;

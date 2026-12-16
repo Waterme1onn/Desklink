@@ -13,7 +13,7 @@ using Timer=System.Windows.Forms.Timer;
 
 namespace DeskLink
 {
-    internal sealed class ExchangePanel:Form
+    internal sealed partial class ExchangePanel:Form
     {
         readonly IntPtr video;
         readonly Size stream;
@@ -67,7 +67,10 @@ namespace DeskLink
                 job=new Job(available){Kind="c"};available=null;
                 Send("get|"+job.Id);Notice("等待接收文件…");
             };
+            dragCheck.Tick+=TrackDrag;
             timeout.Tick+=(s,e)=>{
+                if(!peerKnown && (DateTime.UtcNow-lastHello).TotalSeconds>3)Hello();
+                if(picking)return;
                 var seconds=(DateTime.UtcNow-activity).TotalSeconds;
                 if(job!=null && seconds>120)Abort("传输超时");
                 else if(job==null && surface==null && seconds>(available==null?5:60)){available=null;Hide();}
@@ -92,6 +95,7 @@ namespace DeskLink
             clipboard=LocalSecrets.Get("sync-clipboard")=="on";
             clipSequence=GetClipboardSequenceNumber();
             if(!clipboard){offered=null;available=null;}
+            SyncDrag();
             if(job!=null)Abort("设置已更改");
         }
         string Flags(){return (enabled?"1":"0")+(clipboard?"1":"0");}
@@ -99,7 +103,7 @@ namespace DeskLink
             var hwnd=Handle;
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             Preferences();AddClipboardFormatListener(hwnd);timeout.Start();
-            Send("hello|"+Flags());
+            Hello();
             try{
                 while(alive){
                     var line=await reader.ReadLineAsync();
@@ -111,7 +115,7 @@ namespace DeskLink
         }
         protected override void Dispose(bool disposing){
             if(disposing){
-                alive=false;timeout.Dispose();
+                alive=false;dragCheck.Dispose();timeout.Dispose();
                 if(surface!=null)surface.Dispose();
                 if(job!=null){job.Dispose();job=null;}
                 if(IsHandleCreated)RemoveClipboardFormatListener(Handle);
@@ -119,26 +123,21 @@ namespace DeskLink
             base.Dispose(disposing);
         }
         static string NewId(){return Guid.NewGuid().ToString("N");}
+        DateTime pendingMenu;
         void Mode(){
-            if(Host || job!=null)return;
+            if(Host || job!=null || picking)return;
+            if(!peerKnown){pendingMenu=DateTime.UtcNow.AddSeconds(8);Hello();Notice("正在获取对方文件传输设置…");return;}
             if(surface!=null){surface.Close();return;}
             if(!enabled || !remoteEnabled){
                 Send("hello|"+Flags());
-                Notice(!enabled?"请在「此电脑」开启文件拖放":"请在对方「此电脑」开启文件拖放");return;
+                Notice(!enabled?"请在「此电脑」开启文件传输":"请在对方「此电脑」开启文件传输");return;
             }
-            surface=new DropSurface(video,stream);
-            surface.Upload=(files,point)=>Pack(NewId(),files,"f",point);
-            surface.Download=RequestRemote;
-            surface.Notice=Notice;
-            surface.FormClosed+=(s,e)=>{surface=null;Hide();};
-            surface.Show();
-            Notice("文件拖放中 · 拖入或拖出画面，Esc 取消");
-            BringToFront();
+            if(explicitPicker)ChooseTransfer();else ShowSurface(false);
         }
         void RequestRemote(string point,string dest){
             TransferArchive.CheckPath(dest);
             job=new Job(NewId()){Kind="f",Destination=dest};
-            Send("pull|"+job.Id+"|"+point);Notice("正在读取选中的远程文件…");
+            Send("pull|"+job.Id+"|"+point);Notice(point=="pick"?"请在远程画面中选择文件":"正在读取选中的远程文件…");
         }
         static FileStream Temp(){
             return new FileStream(Path.Combine(Path.GetTempPath(),"desklink-"+NewId()+".tmp"),FileMode.CreateNew,
@@ -161,6 +160,7 @@ namespace DeskLink
         void BeginSend(Job j,string point){
             j.Size=j.Data.Length;
             Send("start|"+j.Id+"|"+j.Kind+"|"+j.Size+"|"+point);
+            if(point=="pick")Notice("请在远程画面中选择保存目录");
             activity=DateTime.UtcNow;
         }
         void Abort(string reason){
@@ -192,13 +192,18 @@ namespace DeskLink
         }
         void Receive(string line){
             if(line=="mode"){Mode();return;}
-            if(line=="settings"){Preferences();Send("hello|"+Flags());return;}
+            if(line=="settings"){Preferences();Hello();return;}
             var p=line.Split('|');
             if(p.Length<3 || p[0]!="x")return;
             string op=p[1],id=p[2];
+            if(op=="picker"){explicitPicker=true;return;}
             if(op=="hello" || op=="flags"){
+                peerKnown=true;
                 remoteEnabled=id.StartsWith("1");remoteClipboard=id.EndsWith("1");
+                SyncDrag();
+                if(pendingMenu>DateTime.UtcNow){pendingMenu=DateTime.MinValue;BeginInvoke(new Action(Mode));}
                 if(op=="hello")Send("flags|"+Flags());
+                Send("picker|1");
                 return;
             }
             Guid valid;
@@ -207,15 +212,16 @@ namespace DeskLink
                 available=id;Notice("对方复制了文件 · 接收后可按 Ctrl+V");return;
             }
             if(op=="pull" || op=="get"){
-                if(job!=null || !enabled){Send("cancel|"+id);return;}
+                if(job!=null || picking || !enabled){Send("cancel|"+id);return;}
                 if(op=="get" && clipboard && offered!=null && offerId==id){
                     Pack(id,offered,"c","");offered=null;return;
                 }
                 if(op=="pull" && Host && remoteEnabled){
+                    if(p[3]=="pick"){BeginInvoke(new Action(()=>PickSource(id)));return;}
                     try{
                         var files=ExplorerDrop.Resolve(ExplorerDrop.Unmap(Screen.PrimaryScreen.Bounds,p[3]),true);
                         Pack(id,files,"f","");return;
-                    }catch(Exception){}
+                    }catch(Exception){BeginInvoke(new Action(()=>PickSource(id)));return;}
                 }
                 Send("cancel|"+id);return;
             }
@@ -230,14 +236,25 @@ namespace DeskLink
                     Send("cancel|"+id);return;
                 }
                 if(job==null)job=new Job(id){Kind=kind};
-                if(kind=="f" && Host)job.Destination=ExplorerDrop.Resolve(ExplorerDrop.Unmap(Screen.PrimaryScreen.Bounds,p[5]),false)[0];
+                job.Size=size;activity=DateTime.UtcNow;
+                if(kind=="f" && Host){
+                    if(picking){Abort("请先完成当前文件选择");return;}
+                    try{
+                        if(p[5]!="pick"){
+                            job.Destination=ExplorerDrop.Resolve(ExplorerDrop.Unmap(Screen.PrimaryScreen.Bounds,p[5]),false)[0];
+                            TransferArchive.CheckPath(job.Destination);
+                        }
+                    }catch(Exception){job.Destination=null;}
+                    if(job.Destination==null){
+                        var waiting=job;
+                        BeginInvoke(new Action(()=>PickDestination(waiting)));return;
+                    }
+                }
                 if(kind=="c"){
                     job.Destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Desklink 收件箱",id.Substring(0,8));
                     Directory.CreateDirectory(job.Destination);
                 }
-                job.Size=size;
-                job.Data=file?(Stream)Temp():new MemoryStream();
-                Progress(job);Send("ack|"+id+"|0");return;
+                StartReceiving(job,file);return;
             }
             var j=job;
             if(j==null || j.Id!=id)return;

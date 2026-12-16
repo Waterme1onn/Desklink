@@ -95,8 +95,19 @@ namespace DeskLink
         }
         void CheckFrame(object sender,EventArgs args)
         {
-            if(!fullscreen || !Streaming || IsIconic(video)){StopChecks();return;}
-            if(!CoversDisplay()){
+            if(sender!=settle || !Streaming || IsIconic(video)){if(sender==settle)StopChecks();return;}
+            if(!fullscreen){
+                // SDL can reapply its borderless style in response to a queued resize.
+                // Repair only the frame so a drag already in progress keeps its position.
+                const int frame=Chrome|Popup;
+                int current=GetWindowLongW(video,-16);
+                if((current&frame)!=(style&frame)){
+                    SetWindowLongW(video,-16,(current&~frame)|(style&frame));
+                    SetWindowPos(video,IntPtr.Zero,0,0,0,0,0x37);
+                    MoveOverlay();
+                }
+            }
+            else if(!CoversDisplay()){
                 if(checks>=3 || !ApplyFrame()){ToggleFullscreen();return;}
                 MoveOverlay();
             }
@@ -107,6 +118,7 @@ namespace DeskLink
         {
             if(!Streaming || IsIconic(video))return;
             StopChecks();
+            overlay.CancelDrag();
             if(fullscreen)RestoreFrame();
             else {
                 before.length=Marshal.SizeOf(typeof(Placement));
@@ -114,11 +126,11 @@ namespace DeskLink
                 display=Screen.FromHandle(video).Bounds;
                 style=GetWindowLongW(video,-16);
                 if(!ApplyFrame()){RestoreFrame();return;}
-                checks=0;
-                settle=new Timer {Interval=65};
-                settle.Tick+=CheckFrame;
-                settle.Start();
             }
+            checks=0;
+            settle=new Timer {Interval=65};
+            settle.Tick+=CheckFrame;
+            settle.Start();
             fullscreen=!fullscreen;
             overlay.Full.Text=fullscreen?"\uE73F":"\uE740";
             overlay.Full.AccessibleName=fullscreen?"退出全屏 (Esc)":"全屏 (F11)";

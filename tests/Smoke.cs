@@ -290,19 +290,28 @@ internal static class Smoke
         using(var graphic=GuideView.ShortcutGraphic())Check(graphic.Width==1440 && graphic.Height==864,"shortcut graphic");
         using(var editor=new StreamControls(540,Profile.All[0],null,new Size(2560,1440))){
             var picks=editor.Controls.OfType<DeskPicker>().ToArray();
-            picks.Single(p=>p.AccessibleName=="显示模式").SelectItem("虚拟屏");
-            Check(editor.Selected.Follow && editor.Selected.Virtual && editor.Selected.Resolution=="2560x1440","virtual screen defaults to controller monitor");
+            editor.Set(Profile.All[0].WithHidden(true));
+            var resolution=picks.Single(p=>p.AccessibleName=="串流分辨率");
+            Check(resolution.Enabled,"private resolution enabled");
+            resolution.SelectItem("跟随主控屏幕");
+            Check(editor.Selected.Follow && editor.Selected.Hidden && editor.Selected.Resolution=="2560x1440","follow controller monitor without enabling physical display");
             picks.Single(p=>p.AccessibleName=="帧率").SelectItem("90 FPS");
             Check(editor.Selected.Hidden && Profile.Restore(editor.Selected.PreferenceKey).Hidden,"virtual exclusive by default");
             var shared=editor.Selected.WithHidden(false);
-            Check(!Profile.Restore(shared.PreferenceKey).Hidden && !shared.WireProfile(Size.Empty).Virtual,"shared desktop");
+            Check(!Profile.Restore(shared.PreferenceKey).Hidden && !shared.WireProfile().Virtual,"shared desktop");
             var physical=Profile.All[0].WithHidden(true);
-            var wire=physical.WireProfile(new Size(1920,1200));
-            Check(wire.Virtual && wire.Resolution=="1920x1200" && Profile.Restore(physical.PreferenceKey).Hidden && !Profile.All[0].Hidden,"private desktop uses remote resolution");
+            var wire=physical.WireProfile();
+            Check(wire.Virtual && wire.Resolution=="1920x1080" && Profile.Restore(physical.PreferenceKey).Hidden && !Profile.All[0].Hidden,"private stream retains selected resolution");
             Check(Marshal.SizeOf(typeof(ExclusiveDisplay.Route))==72 && Marshal.SizeOf(typeof(ExclusiveDisplay.Mode))==64,"Windows display config ABI");
             var snapshot=new ExclusiveDisplay{Routes=new[]{new ExclusiveDisplay.Route{SourceMode=0,TargetMode=1},new ExclusiveDisplay.Route{SourceMode=2,TargetMode=3}},Modes=new[]{new ExclusiveDisplay.Mode{Kind=1},new ExclusiveDisplay.Mode{Kind=2},new ExclusiveDisplay.Mode{Kind=1,X=1920},new ExclusiveDisplay.Mode{Kind=2}}};
             var single=snapshot.SelectRoutes(p=>p.SourceMode==2,true);
             Check(single.Routes.Length==1 && single.Routes[0].SourceMode==0 && single.Routes[0].TargetMode==1 && single.Modes[0].X==0 && snapshot.Modes[2].X==1920,"virtual becomes sole origin without changing saved desktop");
+            snapshot.Modes[0].Width=2560;snapshot.Modes[0].Height=1440;
+            single.Modes[0].Width=1920;single.Modes[0].Height=1080;
+            var layout=single.PreserveLayout(snapshot);
+            Check(layout.Modes[0].Width==2560 && layout.Modes[0].Height==1440 && layout.Routes[0].TargetMode==uint.MaxValue && single.Modes[0].Width==1920,"retain desktop dimensions independently of stream");
+            snapshot.Modes[0].Height=1600;
+            Check(single.PreserveLayout(snapshot)==null,"avoid stretching different aspect ratios");
             Check(editor.Selected.Fps==90 && editor.Selected.Kbps==30000,"refresh recommendation on FPS change");
         }
         using(var mock=new Form {StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(55,55,640,410),ShowInTaskbar=false})
@@ -317,7 +326,7 @@ internal static class Smoke
             var clickButton=typeof(Button).GetMethod("OnClick",BindingFlags.NonPublic|BindingFlags.Instance);
             clickButton.Invoke(bar.HideButton,new object[]{EventArgs.Empty});
             remote.UpdateMetrics(25,30,9000);
-            Check(remote.Streaming && !remote.OverlayEnabled && bar.Reopen.Visible && bar.Width==22,"collapsed overlay keeps edge control");
+            Check(remote.Streaming && !remote.OverlayEnabled && bar.Reopen.Visible && bar.Width==22 && bar.Opacity<.7 && !bar.Region.IsVisible(1,1) && bar.Region.IsVisible(2,22),"collapsed overlay keeps edge control");
             clickButton.Invoke(bar.Reopen,new object[]{EventArgs.Empty});
             Check(remote.OverlayEnabled && !bar.Reopen.Visible && bar.Width>100 && bar.Controls.OfType<Label>().Any(l=>l.Text.Contains("30 FPS")),"edge button restores live stats");
             if(GetForegroundWindow()!=mock.Handle)remote.ToggleFullscreen();else SendMessage(bar.Handle,0x312,(IntPtr)Keys.F11,IntPtr.Zero);

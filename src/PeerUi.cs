@@ -159,7 +159,7 @@ namespace DeskLink
                         Wallpaper.Valid(evt.detail) && user!=null){
                         try{
                             LocalSecrets.Save("cover-"+deviceProfilePreference,evt.detail);
-                            ShowDevices(deviceRows);
+                            UpdateCover(deviceProfilePreference,evt.detail);
                         }catch(Exception error){System.Diagnostics.Debug.WriteLine(error.Message);}
                     }
                     break;

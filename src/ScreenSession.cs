@@ -20,7 +20,7 @@ namespace DeskLink
             catch(System.IO.IOException){}
         }
         async Task<Profile> PrepareDisplay(Profile profile,bool tunnel){
-            if(!profile.Hidden)return profile.WireProfile(Size.Empty);
+            if(!profile.Hidden)return profile.WireProfile();
             if(!tunnel || assisting || peerVersion==null || peerVersion<new Version(0,3,7))
                 throw new InvalidOperationException("关闭实体屏显示需要双方使用 0.3.7 以上的同账号设备连接。");
             var reply=new TaskCompletionSource<Size>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,7 +29,7 @@ namespace DeskLink
                 SendDisplay("prepare");
                 if(await Task.WhenAny(reply.Task,Task.Delay(5000))!=reply.Task || reply.Task.Result.IsEmpty)
                     throw new InvalidOperationException("对方未能备份显示配置，已取消切换。请检查对方的接入服务。");
-                return profile.WireProfile(reply.Task.Result);
+                return profile.WireProfile();
             }finally{if(displayReply==reply)displayReply=null;}
         }
         void BeginDisplayPulse(){

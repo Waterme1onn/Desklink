@@ -60,7 +60,7 @@ namespace DeskLink
                 Caption(g,"使用快捷键前，先点击远程画面",390,1,330,30,14,muted,false,true);
                 Box(g,Color.FromArgb(29,38,60),0,43,720,49,13);
                 var icons=new[]{"P2P  ·  16 ms","\uE740","≡","⇄","⚙","×"};
-                var names=new[]{"拖动文字移位","切换全屏","性能统计","文件拖放","会话设置","隐藏悬浮条"};
+                var names=new[]{"拖动文字移位","切换全屏","性能统计","文件传输","会话设置","隐藏悬浮条"};
                 for(int i=0;i<6;i++){
                     int x=i*120;
                     if(i>0)using(var pen=new Pen(Color.FromArgb(63,76,104)))g.DrawLine(pen,x,56,x,79);
@@ -70,7 +70,7 @@ namespace DeskLink
                 Box(g,light,0,134,720,43,11);
                 Box(g,blue,15,141,20,29,6);
                 Caption(g,"‹",15,138,20,31,22,Color.White,true,true,"Segoe UI");
-                Caption(g,"悬浮条隐藏后，点画面右侧蓝色箭头找回。也可在「我的设备」点「显示悬浮条」。",45,134,672,43,14,blue);
+                Caption(g,"悬浮条隐藏后，点画面右侧边缘的「＜」找回。也可在「我的设备」点「显示悬浮条」。",45,134,672,43,14,blue);
                 Box(g,Color.White,0,190,720,180,14);
                 string[] keys={"F11","Esc","Ctrl Alt H","Ctrl Alt Shift Q"};
                 string[] verbs={"切换全屏","退出全屏","显示 / 隐藏悬浮条","断开远控"};

@@ -59,7 +59,14 @@ internal static class DeskPreview
                     var bottom=WindowFromPoint(new Point(screen.Left+screen.Width/2,screen.Bottom-3))==h;
                     File.AppendAllText(log,"full "+Area(h)+" style "+GetWindowLongW(h,-16).ToString("X")+" bottom "+bottom+"\n");
                     if(Area(h)!=screen || !bottom)Environment.ExitCode=3;
-                    session.ToggleFullscreen();Pump(250);
+                    session.ToggleFullscreen();
+                    if(i==2){
+                        Pump(30);
+                        SetWindowLongW(h,-16,(style&~0x00CF0000)|unchecked((int)0x80000000));
+                        SetWindowPos(h,IntPtr.Zero,0,0,0,0,0x37);
+                    }
+                    Pump(250);
+                    if((GetWindowLongW(h,-16)&0x00CF0000)!=(style&0x00CF0000))Environment.ExitCode=6;
                     File.AppendAllText(log,"restored "+Area(h)+"\n");
                     if(!session.Streaming || Area(h)!=original)Environment.ExitCode=4;
                 }
@@ -279,7 +286,7 @@ namespace DeskLink
         internal void PreviewCards(string folder)
         {
             assistID="01234567";
-            startupView=new AccountSnapshot {account=new DoveUser{uid=99999,username="Demo"}};
+            startupView=new AccountSnapshot {account=new DoveUser{uid=99999,username="夏日西瓜",createdAt="2026-10-25T12:00:00Z"}};
             user=startupView.account;
             signalUp=true;online.Add("demo-one");
             deviceVersions["demo-one"]="0.3.3";
@@ -296,13 +303,10 @@ namespace DeskLink
                 Page(i).GetAwaiter().GetResult();
                 Application.DoEvents();
                 shot(this,"page"+i);
-                  if(i==0){
-                      BringToFront();DeskPreview.WaitPaint();
-                      using(var image=new Bitmap(ClientSize.Width,ClientSize.Height)){
-                          using(var g=Graphics.FromImage(image))g.CopyFromScreen(PointToScreen(Point.Empty),Point.Empty,ClientSize);
-                          image.Save(Path.Combine(folder,"visible.png"));
-                      }
-                  }
+                  if(i==0)DeskPreview.WaitPaint();
+            }
+            using(var profile=DeskDialogs.Account(user,deviceRows,"demo-two",id=>online.Contains(id)?"在线":"离线")){
+                profile.Show(this);DeskPreview.WaitPaint();shot(profile,"account");profile.Close();
             }
             using(var dlg=HardwareDialog(new Device{name="STUDIO-PC"},"在线","0.3.5",Profile.All[0],
                 new HardwareInfo{Cpu="Intel Core i7-13700H",Gpu="Intel Iris Xe Graphics / NVIDIA GeForce RTX 4060 Laptop GPU",Ram="32 GB",SystemName="Windows 11  ·  26100  ·  64 位"},"示例设备配置")){

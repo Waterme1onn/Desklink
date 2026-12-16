@@ -15,10 +15,12 @@ namespace DeskLink
         {
             direct.Controls.Add(lanCard);
             lanCard.Controls.Add(DeskDialog.Copy("本机局域网地址",21,18,400,26,12,true));
-            lanCard.Controls.Add(DeskDialog.Copy("让另一台电脑输入下方地址。首次配对时，在「此电脑」录入四位配对码。",21,48,624,23,9,false));
+            lanCard.Controls.Add(DeskDialog.Copy("把下方 IP 发给对方。仅首次通过 IP 连接时，需要在这里输入四位配对码。",21,48,624,23,9,false));
             var refresh=Button("刷新",()=>{RefreshLan();return Task.FromResult(0);});
             refresh.SetBounds(563,14,80,30);
             lanCard.Controls.Add(refresh);
+            var pair=Button("输入四位配对码",EnterPin);
+            pair.SetBounds(410,14,142,30);lanCard.Controls.Add(pair);
         }
         internal static bool LanAddress(byte[] b)
         {
@@ -26,7 +28,7 @@ namespace DeskLink
         }
         void RefreshLan()
         {
-            while(lanCard.Controls.Count>3)lanCard.Controls[3].Dispose();
+            while(lanCard.Controls.Count>4)lanCard.Controls[4].Dispose();
             int top=84;
             try{
                 var ips=from n in NetworkInterface.GetAllNetworkInterfaces()

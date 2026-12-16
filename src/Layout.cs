@@ -82,13 +82,17 @@ namespace DeskLink
                 windowActions.Controls.Add(command);
             }
             bar.Controls.Add(windowActions);
-            account.Text = "登录"; account.Size=new Size(164,36);account.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            account.Location = new Point(610,10); account.Click += async (s,e) => await Busy(Account); bar.Controls.Add(account);
+            account.Text = "登录"; account.Size=new Size(148,40);account.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            account.Location = new Point(610,7); account.Click += async (s,e) => await Busy(Account); bar.Controls.Add(account);
             pageNotice=new Label {Left=33,Top=12,Height=29,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Quiet};
             bar.Controls.Add(pageNotice);
             bar.SizeChanged += (s,e) => { windowActions.Location=new Point(bar.ClientSize.Width-126,11); account.Left=bar.ClientSize.Width-account.Width-137; };
             bar.SizeChanged += (s,e)=>pageNotice.Width=Math.Max(0,bar.ClientSize.Width-account.Width-185);
-            account.SizeChanged += (s,e) => account.Left=bar.ClientSize.Width-account.Width-137;
+            account.SizeChanged += (s,e) => {
+                account.Left=bar.ClientSize.Width-account.Width-137;
+                pageNotice.Width=Math.Max(0,bar.ClientSize.Width-account.Width-185);
+            };
+            account.TextChanged+=(s,e)=>account.Width=Math.Max(103,Math.Min(192,TextRenderer.MeasureText(account.Text,account.Font).Width+75));
             var foot = BuildFooter();
             var help = Button("使用说明", ShowHelp);
             updateButton=Button("检查更新",CheckForUpdate);
@@ -190,13 +194,19 @@ namespace DeskLink
             account.Enabled=user!=null;
             if(visibleAccount!=null)account.Text=visibleAccount.username;
             if (refreshLine!=null) refreshLine.Visible=user!=null;
-            while (list.Controls.Count > 0) list.Controls[0].Dispose();
+
             string own=knownLocalId??(user!=null?LocalId():startupView==null?null:startupView.localId);
             var others=items.Where(device=>device.id!=own).ToArray();
             bool bound=others.Length!=items.Length;
+            if(visibleAccount!=null && others.Length>0){
+                BuildDeviceCards(others,visibleAccount.uid);return;
+            }
+            string emptyKey=restoringView?"restore":user==null?"login":bound?"bound":"new";
+            if(list.Controls.Count==1 && Object.Equals(list.Controls[0].Tag,emptyKey))return;
+            while(list.Controls.Count>0)list.Controls[0].Dispose();
             if (others.Length == 0)
             {
-                var empty = new DeskCard { Width = 667, Height = 205, Featured=true, BackColor=Theme.BlueTint };
+                var empty = new DeskCard { Tag=emptyKey, Width = 667, Height = 205, Featured=true, BackColor=Theme.BlueTint };
                 var title = Caption(restoringView ? "正在恢复设备列表" : user == null ? "连接另一台电脑" : bound?"还没有其他设备":"添加你的第一台设备",19,true);
                 var hint = Caption(restoringView ? "正在同步登录和设备状态。" : user == null ?
                     "使用 dove.best 账号同步设备列表。" : bound?"在另一台电脑登录同一账号，就能在这里看到它。":"绑定此电脑后，在另一台电脑登录同一账号即可看到。",10,false);
@@ -213,7 +223,6 @@ namespace DeskLink
                 }
                 list.Controls.Add(empty); return;
             }
-            if(visibleAccount!=null)BuildDeviceCards(others,visibleAccount.uid);
         }
         async Task Bind()
         {

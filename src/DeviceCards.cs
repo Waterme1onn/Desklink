@@ -11,7 +11,11 @@ namespace DeskLink
     {
         sealed class DeviceCover : Button
         {
-            readonly Bitmap wallpaper;
+            Bitmap wallpaper;
+            internal void ReplaceCover(string data){
+                var fresh=Wallpaper.Decode(data);if(fresh==null)return;
+                var old=wallpaper;wallpaper=fresh;Invalidate();if(old!=null)old.Dispose();
+            }
             readonly int variant;
             bool hover;
             internal DeviceCover(string name,string value)
@@ -61,6 +65,7 @@ namespace DeskLink
         sealed class Badge : Control
         {
             internal Color Dot;
+            internal Badge(){DoubleBuffered=true;}
             protected override void OnPaint(PaintEventArgs e){
                 var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
                 using(var bg=new SolidBrush(Color.FromArgb(27,35,55)))
@@ -69,49 +74,106 @@ namespace DeskLink
                 TextRenderer.DrawText(g,Text,Font,new Rectangle(19,0,Width-20,Height),Color.White,TextFormatFlags.VerticalCenter);
             }
         }
+        sealed class DeviceRow : DeskCard
+        {
+            internal long Owner;
+            internal string Id;
+            internal Action<Device,bool> RefreshState;
+            internal DeviceCover Cover;
+        }
+        void UpdateCover(string key,string value)
+        {
+            foreach(var row in list.Controls.OfType<DeviceRow>())
+                if("stream-profile-"+row.Owner+"-"+row.Id==key)row.Cover.ReplaceCover(value);
+        }
         void BuildDeviceCards(Device[] items,long uid)
         {
             string pinKey="pinned-device-"+uid;
             string pinned=LocalSecrets.Get(pinKey);
-            foreach(var device in items.OrderByDescending(d=>d.id==pinned)){
-                bool connected=online.Contains(device.id),top=device.id==pinned;
-                bool onlineOnly=signedIn.Contains(device.id);
-                string version=DeviceVersion(device.id);
-                string state=connected?"在线":onlineOnly?"已登录":signalUp?"离线":"同步中";
-                string coverKey="cover-stream-profile-"+uid+"-"+device.id;
-                var row=new DeskCard {Width=667,Height=276,Margin=new Padding(0,0,0,12)};
-                var badge=new Badge {Text=state,Dot=connected?Color.FromArgb(43,233,167):onlineOnly?Color.Gold:Color.Silver,
-                    Location=new Point(17,16),Size=new Size(state.Length==2?60:74,25),Font=new Font("Microsoft YaHei UI",9)};
-                var name=DeskDialog.Copy(device.name,badge.Right+9,13,401,31,13,true);
-                name.UseMnemonic=false;name.AutoEllipsis=true;name.TextAlign=ContentAlignment.MiddleLeft;
-                var ver=DeskDialog.Copy(String.IsNullOrEmpty(version)?"":"v"+version,502,14,144,28,9,false);
-                ver.TextAlign=ContentAlignment.MiddleRight;
-                var cover=new DeviceCover(device.name,LocalSecrets.Get(coverKey)){
-                    Text=connected?"进入桌面   →":onlineOnly?"未开启接入":signalUp?"设备离线":"同步中",
-                    Enabled=(connected && user!=null && updateTarget!=device.id),
-                    AccessibleName=device.name+" 进入桌面"};
-                cover.SetBounds(15,53,634,169);
-                cover.Click+=async(s,e)=>await Busy(()=>ConnectDevice(device));
-                row.Controls.AddRange(new Control[]{badge,name,ver,cover});
-                bool updateVisible=(updateTarget==device.id || (connected && DeviceNeedsUpdate(version,publishedVersion)));
-                int step=updateVisible?158:211;
-                Action<int,string,string,Func<Task>> action=(idx,label,glyph,run)=>{
-                    var btn=(DeskButton)Button(label,run);
-                    btn.Quiet=true;btn.Glyph=glyph;btn.Navigation=true;
-                    btn.SetBounds(17+step*idx+(step-147)/2,226,147,38);
-                    btn.Enabled=user!=null && (idx!=3 || updateTarget==null);
-                    row.Controls.Add(btn);
-                    if(idx>0)row.Controls.Add(new Panel {Location=new Point(16+step*idx,237),Size=new Size(1,16),BackColor=Theme.Border});
-                };
-                action(0,"串流设置","\uE9E9",()=>DeviceQuality(device,uid));
-                action(1,top?"取消置顶":"置顶",top?"\uE77A":"\uE718",()=>{
-                    LocalSecrets.Save(pinKey,top?"":device.id);ShowDevices(deviceRows);bodyScroll.ScrollTo(0);
-                    return Task.FromResult(0);
-                });
-                action(2,"设备信息","\uE946",()=>DeviceDetails(device,uid,state,version));
-                if(updateVisible)action(3,updateTarget==device.id?updateState:"更新","\uE895",()=>UpdateDevice(device));
-                list.Controls.Add(row);
-            }
+            var sorted=items.OrderByDescending(d=>d.id==pinned).ToArray();
+            var existing=list.Controls.OfType<DeviceRow>().Where(r=>r.Owner==uid).ToDictionary(r=>r.Id);
+            bool changed=list.Controls.Count!=sorted.Length || sorted.Where((d,i)=>i>=list.Controls.Count ||
+                !existing.ContainsKey(d.id) || list.Controls[i]!=existing[d.id]).Any();
+            if(changed)list.SuspendLayout();
+            try{
+                if(changed){
+                    foreach(Control child in list.Controls.Cast<Control>().ToArray()){
+                        var row=child as DeviceRow;
+                        if(row==null || row.Owner!=uid || !sorted.Any(d=>d.id==row.Id))child.Dispose();
+                    }
+                }
+                for(int i=0;i<sorted.Length;i++){
+                    DeviceRow row;
+                    var device=sorted[i];
+                    if(!existing.TryGetValue(device.id,out row)){
+                        row=CreateRow(device,uid,pinKey);
+                        list.Controls.Add(row);
+                    }
+                    if(changed && list.Controls[i]!=row)list.Controls.SetChildIndex(row,i);
+                    row.RefreshState(device,device.id==pinned);
+                }
+            }finally{if(changed)list.ResumeLayout(true);}
+        }
+        DeviceRow CreateRow(Device device,long uid,string pinKey)
+        {
+            var row=new DeviceRow{Owner=uid,Id=device.id,Width=667,Height=276,Margin=new Padding(0,0,0,12)};
+            var badge=new Badge{Location=new Point(17,16),Height=25,Font=new Font("Microsoft YaHei UI",9)};
+            var name=DeskDialog.Copy("",86,13,401,31,13,true);
+            name.UseMnemonic=false;name.AutoEllipsis=true;name.TextAlign=ContentAlignment.MiddleLeft;
+            var ver=DeskDialog.Copy("",502,14,144,28,9,false);
+            ver.TextAlign=ContentAlignment.MiddleRight;
+            var cover=row.Cover=new DeviceCover(device.name??"",LocalSecrets.Get("cover-stream-profile-"+uid+"-"+device.id));
+            cover.SetBounds(15,53,634,169);
+            cover.Click+=async(s,e)=>await Busy(()=>ConnectDevice(device));
+            row.Controls.AddRange(new Control[]{badge,name,ver,cover});
+            bool top=false;
+            string state="",version="";
+            var buttons=new DeskButton[4];
+            var lines=new Panel[4];
+            Action<int,string,string,Func<Task>> add=(idx,label,glyph,run)=>{
+                var btn=buttons[idx]=(DeskButton)Button(label,run);
+                btn.Quiet=true;btn.Glyph=glyph;btn.CenterGroup=true;
+                row.Controls.Add(btn);
+                if(idx!=0)row.Controls.Add(lines[idx]=new Panel{Size=new Size(1,16),BackColor=Theme.Border});
+            };
+            add(0,"串流设置","\uE9E9",()=>DeviceQuality(device,uid));
+            add(1,"置顶","\uE718",()=>{
+                LocalSecrets.Save(pinKey,top?"":device.id);ShowDevices(deviceRows);bodyScroll.ScrollTo(0);
+                return Task.FromResult(0);
+            });
+            add(2,"设备信息","\uE946",()=>DeviceDetails(device,uid,state,version));
+            add(3,"更新","\uE895",()=>UpdateDevice(device));
+            int previous=0;
+            row.RefreshState=(current,pinned)=>{
+                device=current;
+                bool connected=online.Contains(device.id),signed=signedIn.Contains(device.id);
+                var label=connected?"在线":signed?"已登录":signalUp?"离线":"同步中";
+                if(state!=label){
+                    state=label;badge.Text=state;badge.Width=state.Length==2?60:74;
+                    badge.Dot=connected?Color.FromArgb(43,233,167):signed?Color.Gold:Color.Silver;
+                    badge.Invalidate();name.Left=badge.Right+9;
+                    cover.Text=connected?"进入桌面   →":signed?"未开启接入":signalUp?"设备离线":"同步中";
+                }
+                if(name.Text!=device.name){name.Text=device.name;cover.AccessibleName=device.name+" 进入桌面";}
+                version=DeviceVersion(device.id);
+                ver.Text=String.IsNullOrEmpty(version)?"":"v"+version;
+                cover.Enabled=connected && user!=null && updateTarget!=device.id;
+                if(top!=pinned){
+                    top=pinned;buttons[1].Glyph=top?"\uE77A":"\uE718";buttons[1].Text=top?"取消置顶":"置顶";
+                }
+                int count=updateTarget==device.id || (connected && DeviceNeedsUpdate(version,publishedVersion))?4:3;
+                buttons[3].Text=updateTarget==device.id?updateState:"更新";
+                for(int i=0;i<4;i++)buttons[i].Enabled=user!=null && (i!=3 || updateTarget==null);
+                if(previous==count)return;
+                previous=count;
+                int step=count==4?158:211;
+                buttons[3].Visible=lines[3].Visible=count==4;
+                for(int i=0;i<count;i++){
+                    buttons[i].SetBounds(16+step*i+6,226,step-12,38);
+                    if(i>0)lines[i].Location=new Point(16+step*i,237);
+                }
+            };
+            return row;
         }
     }
 }

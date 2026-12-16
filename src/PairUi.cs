@@ -36,7 +36,8 @@ namespace DeskLink
         }
         static async Task<string> DesktopList(string exe,string ip,string folder)
         {
-            using(var list=QuietMoonlight(exe,"list "+Profile.ValidateHost(ip),folder)) {
+            using(var list=QuietMoonlight(exe,"list "+Profile.ValidateHost(ip),folder))
+            using(var filter=new RemoteWindow.EngineWindowFilter(list)) {
                 var names=list.StandardOutput.ReadToEndAsync();
                 var errors=list.StandardError.ReadToEndAsync();
                 if(!await Task.Run(()=>list.WaitForExit(8000))){
@@ -59,7 +60,7 @@ namespace DeskLink
             string pin=ApolloPairing.RandomPin();
             using(var process=QuietMoonlight(exe,"pair "+ip+" --pin "+pin,folder))
             using(var filter=new RemoteWindow.EngineWindowFilter(process))
-            using(var dialog=new DeskDialog("配对远程电脑","在对方的 Desklink 打开「此电脑 → 录入配对码」。",320,"\uE72E"))
+            using(var dialog=new DeskDialog("配对远程电脑","在对方的 Desklink 打开「远程协助 → 局域网连接 → 输入四位配对码」。",320,"\uE72E"))
             using(var check=new System.Windows.Forms.Timer {Interval=250}) {
                 var output=process.StandardOutput.ReadToEndAsync();
                 var errors=process.StandardError.ReadToEndAsync();

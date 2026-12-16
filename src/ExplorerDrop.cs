@@ -73,8 +73,7 @@ namespace DeskLink
             if(matches.Count!=1)throw new IOException();
             var path=matches[0];
             if(!source){
-                if(!Directory.Exists(path))throw new IOException();
-                return new[]{path};
+                return new[]{Directory.Exists(path)?path:folder};
             }
             var selected=new System.Collections.Generic.List<string>();
             foreach(dynamic entry in doc.SelectedItems())selected.Add((string)entry.Path);
@@ -85,17 +84,21 @@ namespace DeskLink
     internal sealed class DropSurface:Form
     {
         internal Action<string[],string> Upload;
-        internal Action<string,string> Download;
+        internal Action<string,Point> Download;
         internal Action<string> Notice;
         readonly Timer watch=new Timer{Interval=180};
         Point? origin;
-        internal DropSurface(IntPtr video,Size stream){
+        readonly bool automatic;
+        protected override bool ShowWithoutActivation{get{return automatic;}}
+        internal DropSurface(IntPtr video,Size stream,bool auto){
+            automatic=auto;
             ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
             BackColor=Theme.Accent;Opacity=.075;TopMost=true;AllowDrop=true;
             Cursor=Cursors.Hand;KeyPreview=true;
             var area=ExplorerDrop.Picture(video,stream);
             Bounds=area;
-            watch.Tick+=(s,e)=>{if(ExplorerDrop.Picture(video,stream)!=area)Close();};
+            int released=0;
+            watch.Tick+=(s,e)=>{if(ExplorerDrop.Picture(video,stream)!=area || (auto && (!area.Contains(Cursor.Position) || ((Control.MouseButtons&MouseButtons.Left)==0 && ++released>=2))))Close();};
             watch.Start();
             KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();};
             DragEnter+=(s,e)=>e.Effect=e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect&DragDropEffects.Copy)!=0?DragDropEffects.Copy:DragDropEffects.None;
@@ -118,8 +121,8 @@ namespace DeskLink
                 try{
                     string pos=ExplorerDrop.Map(area,origin.Value);
                     Close();
-                    Download(pos,ExplorerDrop.Resolve(end,false)[0]);
-                }catch(Exception){Notice("请拖到本地桌面或文件夹空白处");}
+                    Download(pos,end);
+                }catch(Exception){Notice("无法识别拖动位置，请手动选择文件");}
             };
         }
         protected override void Dispose(bool disposing){if(disposing)watch.Dispose();base.Dispose(disposing);}

@@ -95,7 +95,7 @@ namespace DeskLink
             var preference=peerAddress==null?null:deviceProfilePreference;
             var selected=preference==null?profile:Profile.Restore(LocalSecrets.Get(preference),profile);
             selected=selected.ForScreen(Screen.FromControl(this).Bounds.Size);
-            if(assisting && (selected.Virtual || selected.Hidden))selected=Profile.All[0];
+            if(assisting)selected=selected.WithHidden(false);
             string folder=Kit.ProfileFolder(uid);
             sessionName=target??host;
             sessionWindow=new RemoteWindow(sessionName,selected,peerAddress!=null,showStats);
@@ -138,10 +138,10 @@ namespace DeskLink
             clientWindowFilter=new RemoteWindow.EngineWindowFilter(client);
             client.BeginOutputReadLine();
             client.BeginErrorReadLine();
-            var revealAt=DateTime.UtcNow.AddSeconds(5);
+            var helpAt=DateTime.UtcNow.AddSeconds(6);
             var deadline=DateTime.UtcNow.AddSeconds(30);
-            bool revealed=false;
-            string failure=playback.Profile.Hidden?"虚拟屏未启动。请检查对方虚拟显示驱动，或切回普通桌面后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
+            bool offered=false,extended=false;
+            string failure=playback.Profile.Hidden?"虚拟屏未启动。请检查对方虚拟显示驱动，或打开「被控电脑显示画面」后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
             var starting=client;
             bool sawVideo=false;
             starting.Exited+=(s,e)=>{
@@ -159,22 +159,24 @@ namespace DeskLink
             clientWatcher.Tick+=async(s,e)=>{
                 if(client!=starting || sessionWindow==null)return;
                 bool exited=starting.HasExited;
-                if(!exited)sessionWindow.CheckVideo(client,!revealed);
+                if(promptOpen && !exited && deadline<DateTime.UtcNow.AddSeconds(1) && !extended){deadline=DateTime.UtcNow.AddSeconds(30);extended=true;}
+                if(!exited)sessionWindow.CheckVideo(client,!promptOpen);
                 if(sessionWindow.Streaming){
                     if(assisting){
                         assistTimer.Stop();RememberAssist();
                         assistStatus.Text="临时协助中。关闭远程画面或点击「结束协助」可断开。";
                         UpdateAssist();
                     }
-                    if(revealed)RemoteWindow.EngineWindowFilter.ShowPrompt(starting,false);
-                    RememberStream(true);BeginDisplayPulse();sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
-                } else if(!exited && !revealed && DateTime.UtcNow>=revealAt){
-                    revealed=true;
-                    clientWindowFilter.Dispose();clientWindowFilter=null;
-                    if(RemoteWindow.EngineWindowFilter.ShowPrompt(starting,true)){
-                        status.Text="请查看串流提示，切换桌面可能需要确认结束上一串流。";
-                        deadline=DateTime.UtcNow.AddSeconds(50);
+                    if(promptOpen){
+                        RemoteWindow.EngineWindowFilter.ShowPrompt(starting,false);
+                        clientWindowFilter=new RemoteWindow.EngineWindowFilter(starting);
                     }
+                    promptOpen=promptAvailable=false;
+                    RememberStream(true);BeginDisplayPulse();sawVideo=true;clientWatcher.Dispose();clientWatcher=null;RefreshSession();
+                } else if(!exited && !offered && DateTime.UtcNow>=helpAt){
+                    offered=promptAvailable=true;
+                    status.Text="等待远程画面，可在「我的设备」查看启动提示。";
+                    RefreshSession();
                 } else if(exited || DateTime.UtcNow>deadline) {
                     RememberStream(false);
                     await DisconnectSession();
@@ -183,8 +185,19 @@ namespace DeskLink
             };
             clientWatcher.Start();
         }
+        bool promptAvailable,promptOpen;
+        void ViewStartupPrompt(){
+            if(!promptAvailable || client==null || client.HasExited || sessionWindow==null || sessionWindow.Streaming)return;
+            if(clientWindowFilter!=null){clientWindowFilter.Dispose();clientWindowFilter=null;}
+            promptOpen=RemoteWindow.EngineWindowFilter.ShowPrompt(client,true);
+            if(!promptOpen){
+                clientWindowFilter=new RemoteWindow.EngineWindowFilter(client);
+                status.Text="暂无额外提示，仍在等待对方桌面。";
+            }
+        }
         void CloseClient()
         {
+            promptOpen=promptAvailable=false;
             if(clientWatcher!=null){clientWatcher.Dispose();clientWatcher=null;}
             EndDisplayPulse();EndExchange();
             var window=sessionWindow;sessionWindow=null;
@@ -202,7 +215,7 @@ namespace DeskLink
             if(assisting)throw new InvalidOperationException("请先结束临时协助。");
             if (user != null)
             {
-                using(var dialog=DeskDialogs.Account(user,deviceRows,LocalId()))
+                using(var dialog=DeskDialogs.Account(user,deviceRows,LocalId(),id=>online.Contains(id)?"在线":signedIn.Contains(id)?"已登录":signalUp?"离线":"同步中"))
                     if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                 if(HasSession)throw new InvalidOperationException("请先结束当前会话，再退出登录。");
                 LocalSecrets.Clear("session");

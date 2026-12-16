@@ -18,10 +18,8 @@ namespace DeskLink
         internal Profile WithHidden(bool hidden){
             var p=(Profile)MemberwiseClone();p.Hidden=hidden;return p;
         }
-        internal Profile WireProfile(System.Drawing.Size original){
-            if(!Hidden)return new Profile(Label,Resolution,Fps,Kbps,Fast){Virtual=false};
-            if(Virtual)return this;
-            return new Profile(Label,original.Width+"x"+original.Height,Fps,Kbps,Fast){Virtual=true,Hidden=true};
+        internal Profile WireProfile(){
+            return new Profile(Label,Resolution,Fps,Kbps,Fast){Virtual=Hidden,Hidden=Hidden};
         }
         Profile(string label, string resolution, int fps, int kbps, bool fast)
         { Label = label; Resolution = resolution; Fps = fps; Kbps = kbps; Fast = fast; }

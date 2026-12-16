@@ -60,7 +60,7 @@ namespace DeskLink
         }
         NamedPipeServerStream pipe;
         StreamWriter writer;
-        bool closed;
+        bool closed,pendingMode;
         internal static dynamic Desktop(dynamic windows){
             int hwnd=0;
             object location=0,root=0;
@@ -81,6 +81,7 @@ namespace DeskLink
                 if(closed || !SameBinary(pipe,true))throw new IOException();
                 writer=new StreamWriter(pipe){AutoFlush=true};
                 writer.WriteLine(video.ToInt64()+" "+resolution);
+                if(pendingMode)Pass("mode");
                 var reader=new StreamReader(pipe);
                 while(!closed){
                     string line=await reader.ReadLineAsync();
@@ -91,6 +92,7 @@ namespace DeskLink
             finally{if(!closed && !owner.IsDisposed)send(null);}
         }
         internal void Pass(string line){
+            if(writer==null && !closed && line=="mode"){pendingMode=true;return;}
             if(writer!=null && !closed && line!=null && line.Length<=16384 && !line.Contains("\n") && !line.Contains("\r"))
                 try{writer.WriteLine(line);}catch(IOException){Dispose();}
         }

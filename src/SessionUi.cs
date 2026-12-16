@@ -62,7 +62,7 @@ namespace DeskLink
             sessionTitle.ForeColor=Theme.Ink;
             sessionDetail.ForeColor=Theme.Quiet;
             sessionStop.Click+=async(s,e)=>await DisconnectSession();
-            showOverlay.Click+=(s,e)=>{if(sessionWindow!=null)sessionWindow.SetOverlayEnabled(true);};
+            showOverlay.Click+=(s,e)=>{if(promptAvailable)ViewStartupPrompt();else if(sessionWindow!=null)sessionWindow.SetOverlayEnabled(true);};
             foreach(var caption in new[]{sessionTitle,sessionDetail}) {
                 caption.AutoEllipsis=true;caption.BackColor=Color.White;caption.Height=21;
             }
@@ -116,7 +116,8 @@ namespace DeskLink
         {
             bool active=HasSession;
             sessionCard.Height=active?68:49;
-            bool reopen=sessionWindow!=null && sessionWindow.Streaming && !sessionWindow.OverlayEnabled;
+            bool reopen=promptAvailable || (sessionWindow!=null && sessionWindow.Streaming && !sessionWindow.OverlayEnabled);
+            showOverlay.Text=promptAvailable?"查看提示":"显示悬浮条";
             showOverlay.Visible=reopen;
             int textWidth=Math.Max(0,sessionCard.Width-(active?(reopen?282:170):57));
             sessionDot.Location=new Point(16,active?11:14);
