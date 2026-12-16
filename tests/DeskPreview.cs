@@ -10,6 +10,9 @@ using System.IO;
 
 internal static class DeskPreview
 {
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window,IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int sx,int sy,int op);
     [DllImport("SDL2.dll")] static extern int SDL_Init(uint flags);
     [DllImport("SDL2.dll")] static extern IntPtr SDL_CreateWindow(string title,int x,int y,int w,int h,uint flags);
     [DllImport("SDL2.dll")] static extern int SDL_PollEvent(IntPtr evt);
@@ -152,6 +155,25 @@ internal static class DeskPreview
     {
         if(args.Length==2 && args[0]=="--exchange"){Environment.ExitCode=Exchange.Run(args[1]);return;}
         Application.EnableVisualStyles();
+        if(args.Length==1 && args[0]=="--notice-test"){
+            var area=new Rectangle(100,100,500,180);
+            using(var background=new Form{StartPosition=FormStartPosition.Manual,FormBorderStyle=FormBorderStyle.None,Bounds=area,BackColor=Color.MediumSeaGreen,ShowInTaskbar=false})
+            using(var sample=new PrivacyScreen(area)){
+                background.Show();background.Update();Pump(150);
+                if(!sample.ShowNotice())Environment.ExitCode=21;
+                Pump(350);
+                if(!sample.Ready)Environment.ExitCode=22;
+                using(var pixel=new Bitmap(1,1)){
+                    using(var g=Graphics.FromImage(pixel)){
+                        var screen=GetDC(IntPtr.Zero);var dest=g.GetHdc();
+                        try{if(!BitBlt(dest,0,0,1,1,screen,area.Left+30,area.Top+30,0x40CC0020))Environment.ExitCode=24;}
+                        finally{g.ReleaseHdc(dest);ReleaseDC(IntPtr.Zero,screen);}
+                    }
+                    if(pixel.GetPixel(0,0).ToArgb()!=background.BackColor.ToArgb())Environment.ExitCode=23;
+                }
+            }
+            return;
+        }
         if(args.Length==1 && args[0]=="--display-read"){
             var current=ExclusiveDisplay.Read();
             var physical=ExclusiveDisplay.Physical();

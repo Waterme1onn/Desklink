@@ -28,11 +28,11 @@ namespace DeskLink
             get {
                 if(ending)return "正在断开…";
                 if(assisting && !hostBusy && sessionWindow==null)return assistHosting?(setupLifetime==null?"等待临时协助":"正在准备远程画面"):"正在请求临时协助";
-                if(displayRequested && displayEngaged)return "虚拟屏独占 · 按 Ctrl + Alt + Shift + F9 恢复";
+                if(displayRequested && displayEngaged)return (noticeRequested?"原桌面遮罩":"虚拟屏独占")+" · 按 Ctrl + Alt + Shift + F9 恢复";
                 if(peerVideo || hostClients.Length>0)return hostStateUnknown && !hostBusy?"正在确认被控状态":"此电脑正被控制";
                 if(hostBusy)return peerReady?"直连已建立，等待画面":"有设备正在连接此电脑";
-                if(sessionWindow!=null && sessionWindow.Streaming)return displayPulse==null?"正在控制远程电脑":displayConfirmed?"正在控制 · 虚拟屏独占":"正在确认虚拟屏独占";
-                if(sessionWindow!=null && playback!=null && playback.Profile.Hidden)return "正在启动虚拟屏";
+                if(sessionWindow!=null && sessionWindow.Streaming)return displayPulse==null?"正在控制远程电脑":displayConfirmed?(playback.Profile.Covered?"正在控制 · 原桌面遮罩":"正在控制 · 虚拟屏独占"):"正在确认被控屏幕状态";
+                if(sessionWindow!=null && playback!=null && playback.Profile.Virtual)return "正在启动虚拟屏";
                 if(peerReady && pending && sessionWindow==null)return "直连已建立，正在确认桌面入口";
                 if(pending || sessionWindow!=null)return peerReady?"直连已建立，正在打开桌面":"正在连接远程电脑";
                 if(hostStateUnknown)return "暂时无法读取本机接入状态";

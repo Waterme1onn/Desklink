@@ -16,10 +16,14 @@ namespace DeskLink
         public readonly bool Fast;
         internal bool Virtual,Follow,Hidden;
         internal Profile WithHidden(bool hidden){
-            var p=(Profile)MemberwiseClone();p.Hidden=hidden;return p;
+            var p=(Profile)MemberwiseClone();p.Hidden=hidden;if(!hidden)p.Virtual=false;return p;
         }
+        internal Profile WithVirtual(bool enabled){
+            var p=(Profile)MemberwiseClone();p.Virtual=enabled;p.Hidden=enabled || Hidden;return p;
+        }
+        internal bool Covered {get{return Hidden && !Virtual;}}
         internal Profile WireProfile(){
-            return new Profile(Label,Resolution,Fps,Kbps,Fast){Virtual=Hidden,Hidden=Hidden};
+            return new Profile(Label,Resolution,Fps,Kbps,Fast){Virtual=Virtual,Hidden=Hidden};
         }
         Profile(string label, string resolution, int fps, int kbps, bool fast)
         { Label = label; Resolution = resolution; Fps = fps; Kbps = kbps; Fast = fast; }
@@ -32,7 +36,7 @@ namespace DeskLink
             new Profile("省带宽 · 720p / 30 帧 / 4 Mbps", "1280x720", 30, 4000, false)
         };
         public override string ToString() { return Label; }
-        public string PreferenceKey {get{return (Virtual?(Hidden?"virtual-":"shared-"):(Hidden?"private-":""))+(Follow?"auto":Resolution)+"@"+Fps.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
+        public string PreferenceKey {get{return (Virtual?"virtual-":(Hidden?"cover-":""))+(Follow?"auto":Resolution)+"@"+Fps.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
         internal static readonly string[] Sizes={"auto","1280x720","1920x1080","2560x1440","3840x2160"};
         internal static readonly int[] Rates={30,60,90,120};
         internal static Profile Create(string size,int fps,bool virtualScreen,System.Drawing.Size monitor)
@@ -60,10 +64,12 @@ namespace DeskLink
             bool v=(saved??"").StartsWith("virtual-",StringComparison.Ordinal);
             bool shared=(saved??"").StartsWith("shared-",StringComparison.Ordinal);
             bool hidden=(saved??"").StartsWith("private-",StringComparison.Ordinal);
-            var parts=(v || hidden?saved.Substring(8):shared?saved.Substring(7):saved??"").Split('@');
+            // 0.3.8 used private- for an exclusive virtual screen and shared- for ordinary display.
+            bool covered=(saved??"").StartsWith("cover-",StringComparison.Ordinal);
+            var parts=(v || hidden?saved.Substring(8):shared?saved.Substring(7):covered?saved.Substring(6):saved??"").Split('@');
             int fps;
             if(parts.Length==2 && Sizes.Contains(parts[0]) && Int32.TryParse(parts[1],out fps) && Rates.Contains(fps))
-                return Create(parts[0],fps,v || shared,System.Windows.Forms.Screen.PrimaryScreen.Bounds.Size).WithHidden(v || hidden);
+                return Create(parts[0],fps,v || hidden,System.Windows.Forms.Screen.PrimaryScreen.Bounds.Size).WithHidden(v || hidden || covered);
             return fallback??All[0];
         }
         internal string RateKey(string preference)

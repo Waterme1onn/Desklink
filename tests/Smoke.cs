@@ -296,12 +296,16 @@ internal static class Smoke
             resolution.SelectItem("跟随主控屏幕");
             Check(editor.Selected.Follow && editor.Selected.Hidden && editor.Selected.Resolution=="2560x1440","follow controller monitor without enabling physical display");
             picks.Single(p=>p.AccessibleName=="帧率").SelectItem("90 FPS");
-            Check(editor.Selected.Hidden && Profile.Restore(editor.Selected.PreferenceKey).Hidden,"virtual exclusive by default");
+            Check(editor.Selected.Hidden && Profile.Restore(editor.Selected.PreferenceKey).Hidden,"remember cover");
             var shared=editor.Selected.WithHidden(false);
             Check(!Profile.Restore(shared.PreferenceKey).Hidden && !shared.WireProfile().Virtual,"shared desktop");
             var physical=Profile.All[0].WithHidden(true);
             var wire=physical.WireProfile();
-            Check(wire.Virtual && wire.Resolution=="1920x1080" && Profile.Restore(physical.PreferenceKey).Hidden && !Profile.All[0].Hidden,"private stream retains selected resolution");
+            Check(!wire.Virtual && wire.Covered && wire.Resolution=="1920x1080" && Profile.Restore(physical.PreferenceKey).Hidden && !Profile.All[0].Hidden,"private stream retains selected resolution");
+            Check(Profile.Restore(physical.PreferenceKey).Covered && wire.Arguments("localhost").Contains(" Desktop --resolution 1920x1080"),"cover streams physical desktop");
+            Check(Profile.Restore("private-1920x1080@60").Virtual && !Profile.Restore("shared-1920x1080@60").Hidden,"existing screen choices migrate safely");
+            var exclusive=physical.WithVirtual(true);
+            Check(exclusive.WireProfile().Virtual && exclusive.Hidden && exclusive.WithVirtual(false).Covered && !exclusive.WithHidden(false).Virtual,"exclusive only when hidden");
             Check(Marshal.SizeOf(typeof(ExclusiveDisplay.Route))==72 && Marshal.SizeOf(typeof(ExclusiveDisplay.Mode))==64,"Windows display config ABI");
             var snapshot=new ExclusiveDisplay{Routes=new[]{new ExclusiveDisplay.Route{SourceMode=0,TargetMode=1},new ExclusiveDisplay.Route{SourceMode=2,TargetMode=3}},Modes=new[]{new ExclusiveDisplay.Mode{Kind=1},new ExclusiveDisplay.Mode{Kind=2},new ExclusiveDisplay.Mode{Kind=1,X=1920},new ExclusiveDisplay.Mode{Kind=2}}};
             var single=snapshot.SelectRoutes(p=>p.SourceMode==2,true);

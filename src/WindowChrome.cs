@@ -25,6 +25,7 @@ namespace DeskLink
         protected override void WndProc(ref Message m)
         {
             if(m.Msg==0x0312 && m.WParam.ToInt32()==RestoreShortcut && displayRequested){
+                if(noticeRequested){StopCover();return;}
                 displayRevoked=true;ReleaseDisplay();RefreshSession();status.Text="已请求恢复本机显示，本次连接禁止再次关闭。";
                 return;
             }

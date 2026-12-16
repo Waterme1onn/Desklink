@@ -16,7 +16,7 @@ namespace DeskLink
         readonly string preference;
         readonly Size monitor;
         readonly Label hint;
-        readonly ScreenToggle display=new ScreenToggle();
+        readonly ScreenToggle display=new ScreenToggle(),virtualScreen=new ScreenToggle();
         sealed class ScreenToggle:DeskButton {
             protected override void OnPaint(PaintEventArgs e){
                 e.Graphics.Clear(Color.White);
@@ -41,7 +41,11 @@ namespace DeskLink
             hint=DeskDialog.Copy("",0,80,width,46,9,false);
             hint.TextAlign=ContentAlignment.MiddleLeft;Controls.Add(hint);
             Rate.SetBounds(0,140,width,36);Controls.Add(Rate);
-            Controls.Add(DeskDialog.Copy("深蓝点恢复推荐码率",0,185,width-215,30,9,false));
+            Controls.Add(DeskDialog.Copy("使用独占虚拟屏",0,185,120,30,9,true));
+            virtualScreen.SetBounds(120,181,52,34);virtualScreen.AccessibleName="使用独占虚拟屏";
+            virtualScreen.Enabled=allowVirtual;
+            virtualScreen.Click+=(s,e)=>Choose(Selected.WithVirtual(!Selected.Virtual));
+            Controls.Add(virtualScreen);
             Controls.Add(DeskDialog.Copy("被控电脑显示画面",width-186,185,132,30,9,true));
             display.SetBounds(width-52,181,52,34);display.AccessibleName="被控电脑显示画面";
             display.Enabled=allowVirtual;
@@ -73,12 +77,14 @@ namespace DeskLink
         internal void Set(Profile p)
         {
             changing=true;Selected=p;
+            virtualScreen.Selected=p.Virtual;virtualScreen.Invalidate();
             display.Selected=!p.Hidden;display.Invalidate();
             size.SelectItem(resolutions[p.Follow?0:Array.IndexOf(Profile.Sizes,p.Resolution)]);
             fps.SelectItem(rates[Array.IndexOf(Profile.Rates,p.Fps)]);
             int i=Array.FindIndex(Profile.All,a=>a.Fps==p.Fps && a.Resolution==p.Resolution);
             preset.SelectItem(i<0 || p.Follow?"快捷预设":names[i]);
-            hint.Text="串流 "+p.Resolution.Replace("x","×")+"  ·  推荐 "+p.Kbps/1000+" Mbps\n"+(p.Hidden?"实体屏暂停显示，虚拟屏尽量保留原桌面布局。":"双方同屏，调整串流清晰度不改变被控桌面尺寸。");
+            hint.Text="串流 "+p.Resolution.Replace("x","×")+"  ·  推荐 "+p.Kbps/1000+" Mbps  ·  点深蓝圆点恢复推荐值\n"+
+                (p.Virtual?"虚拟屏独占，打开对方显示将回到原桌面。":p.Hidden?"原桌面遮罩（试验） · 保留布局，对方可见远控提示。":"双方同屏 · 关闭对方显示可遮住原桌面，保留窗口布局。");
             int draft;
             Rate.SetProfile(p,drafts.TryGetValue(p.RateKey(preference),out draft)?draft:p.Rate(preference));
             changing=false;

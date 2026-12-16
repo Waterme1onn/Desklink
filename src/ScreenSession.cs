@@ -23,17 +23,21 @@ namespace DeskLink
             if(!profile.Hidden)return profile.WireProfile();
             if(!tunnel || assisting || peerVersion==null || peerVersion<new Version(0,3,7))
                 throw new InvalidOperationException("关闭实体屏显示需要双方使用 0.3.7 以上的同账号设备连接。");
+            if(profile.Covered && peerVersion<new Version(0,3,9))
+                throw new InvalidOperationException("原桌面遮罩需要对方升级至 0.3.9 或以上版本。");
             var reply=new TaskCompletionSource<Size>(TaskCreationOptions.RunContinuationsAsynchronously);
             displayReply=reply;
             try{
-                SendDisplay("prepare");
+                SendDisplay(profile.Covered?"cover":"prepare");
                 if(await Task.WhenAny(reply.Task,Task.Delay(5000))!=reply.Task || reply.Task.Result.IsEmpty)
-                    throw new InvalidOperationException("对方未能备份显示配置，已取消切换。请检查对方的接入服务。");
+                    throw new InvalidOperationException(profile.Covered?"原桌面遮罩不可用，请检查对方是否为 Windows 10 2004 或以上版本及恢复快捷键是否被占用。":"对方未能备份显示配置，已取消切换。请检查对方的接入服务。");
                 return profile.WireProfile();
             }finally{if(displayReply==reply)displayReply=null;}
         }
         void BeginDisplayPulse(){
             if(playback==null || !playback.Profile.Hidden || !playback.Tunnel || assisting)return;
+            bool cover=playback.Profile.Covered;
+            string hold=cover?"keep-cover":"hold";
             displayConfirmed=false;
             sessionWindow.ScreenStatus(playback.Wire.Resolution," · 切换中");
             lastDisplayAck=DateTime.UtcNow;
@@ -43,12 +47,12 @@ namespace DeskLink
                 if((DateTime.UtcNow-lastDisplayAck).TotalSeconds>6){
                     displayPulse.Stop();
                     await DisconnectSession();
-                    if(!IsDisposed && !HasSession)status.Text="无法确认虚拟屏独占，已断开。请检查被控电脑的虚拟显示器驱动。";
+                    if(!IsDisposed && !HasSession)status.Text=cover?"无法确认原桌面遮罩，已断开。可改用独占虚拟屏。":"无法确认虚拟屏独占，已断开。请检查被控电脑的虚拟显示器驱动。";
                     return;
                 }
-                SendDisplay("hold");
+                SendDisplay(hold);
             };
-            displayPulse.Start();SendDisplay("hold");
+            displayPulse.Start();SendDisplay(hold);
         }
         void EndDisplayPulse(){
             if(displayReply!=null)displayReply.TrySetResult(Size.Empty);
@@ -62,7 +66,8 @@ namespace DeskLink
             displayRound++;
             if(displayRequested){
                 displayRequested=false;displayEngaged=false;
-                var lease=HostLifetime.Display;
+                var lease=noticeRequested?null:HostLifetime.Display;
+                ClearNotices();
                 if(lease!=null)try{lease.Release();}catch(ObjectDisposedException){}
                 if(IsHandleCreated)UnregisterHotKey(Handle,RestoreShortcut);
             }
@@ -71,10 +76,10 @@ namespace DeskLink
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
         async Task DisplayCommand(string command){
             if(!hostBusy){
-                if(command=="active" && displayPulse!=null){
+                if(displayPulse!=null && playback!=null && command==(playback.Profile.Covered?"covered":"active")){
                     lastDisplayAck=DateTime.UtcNow;
                     if(!displayConfirmed && sessionWindow!=null){
-                        displayConfirmed=true;sessionWindow.ScreenStatus(playback.Wire.Resolution," · 独占");RefreshSession();
+                        displayConfirmed=true;sessionWindow.ScreenStatus(playback.Wire.Resolution,playback.Profile.Covered?" · 遮罩":" · 独占");RefreshSession();
                     }
                 }
                 if(displayReply!=null && command.StartsWith("size|",StringComparison.Ordinal)){
@@ -88,6 +93,9 @@ namespace DeskLink
                 return;
             }
             if(command=="restore"){ReleaseDisplay();return;}
+            if(command=="cover"){PrepareNotices();return;}
+            if(command=="keep-cover"){HoldNotices();return;}
+            if(noticeRequested && command=="hold")return;
             var lease=HostLifetime.Display;
             if(displayRevoked || lease==null || !HostLifetime.Managed){
                 if(command=="prepare")SendDisplay("size|0|0");

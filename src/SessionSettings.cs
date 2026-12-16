@@ -70,10 +70,13 @@ namespace DeskLink
                 if(dialog.ShowDialog(window.DialogOwner)!=DialogResult.OK || sessionWindow!=window || ending)return;
                 selected=editor.Selected;
                 if(selected.Hidden && (!active.Tunnel || peerVersion==null || peerVersion<new Version(0,3,7))){
-                    DeskDialog.Prompt(window.DialogOwner,"无法独占显示","需要双方使用 0.3.7 或以上版本并通过同账号设备连接。","知道了",false);
+                    DeskDialog.Prompt(window.DialogOwner,"无法关闭对方显示","需要双方使用 0.3.7 或以上版本并通过同账号设备连接。","知道了",false);
                     return;
                 }
-                if(selected.Hidden && !active.Profile.Hidden){
+                if(selected.Covered && peerVersion<new Version(0,3,9)){
+                    DeskDialog.Prompt(window.DialogOwner,"请更新被控电脑","原桌面遮罩需要对方升级至 0.3.9 或以上版本。原会话仍在运行。","知道了",false);return;
+                }
+                if(selected.Virtual && !active.Profile.Virtual){
                     if(!await CanStream(active.Executable,active.Host,active.Folder,"Virtual Display")){
                         DeskDialog.Prompt(window.DialogOwner,"虚拟屏未就绪","请检查对方电脑的 Apollo 虚拟显示器驱动。原会话仍在运行。","知道了",false);
                         return;

@@ -60,13 +60,13 @@ namespace DeskLink
         }
         bool ClientOpen { get { return sessionWindow!=null; } }
         string DesiredEntry(){
-            return Profile.Restore(LocalSecrets.Get(deviceProfilePreference),profile).Hidden?"Virtual Display":"Desktop";
+            return Profile.Restore(LocalSecrets.Get(deviceProfilePreference),profile).Virtual?"Virtual Display":"Desktop";
         }
         void RememberStream(bool success){
             if(playback==null || playback.ProfilePreference==null || assisting)return;
             try{
                 string key="stream-ok-"+playback.ProfilePreference;
-                if(success)LocalSecrets.Save(key,playback.Profile.Hidden?"Virtual Display":"Desktop");
+                if(success)LocalSecrets.Save(key,playback.Profile.Virtual?"Virtual Display":"Desktop");
                 else LocalSecrets.Clear(key);
             }catch(Exception e){Debug.WriteLine(e.Message);}
         }
@@ -112,8 +112,8 @@ namespace DeskLink
                     entries=null;
                 }
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
-                if(selected.Hidden && entries!=null && !HasEntry(entries,"Virtual Display"))
-                    throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或打开「被控电脑显示画面」。");
+                if(selected.Virtual && entries!=null && !HasEntry(entries,"Virtual Display"))
+                    throw new InvalidOperationException("对方没有可用的虚拟屏。请检查 Apollo 虚拟显示器驱动，或关闭「使用独占虚拟屏」。");
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null)return;
                 var wire=await PrepareDisplay(selected,peerAddress!=null);
                 if(IsDisposed || attempt!=streamAttempt || sessionWindow==null || ending)return;
@@ -141,7 +141,7 @@ namespace DeskLink
             var helpAt=DateTime.UtcNow.AddSeconds(6);
             var deadline=DateTime.UtcNow.AddSeconds(30);
             bool offered=false,extended=false;
-            string failure=playback.Profile.Hidden?"虚拟屏未启动。请检查对方虚拟显示驱动，或打开「被控电脑显示画面」后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
+            string failure=playback.Profile.Virtual?"虚拟屏未启动。请检查对方虚拟显示驱动，或关闭「使用独占虚拟屏」后重连。":"桌面未启动。下次连接将重新检查配对和桌面入口。";
             var starting=client;
             bool sawVideo=false;
             starting.Exited+=(s,e)=>{
